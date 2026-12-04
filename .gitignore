@@ -1,0 +1,31 @@
+# project:lyric-card-maker
+*
+!.gitignore
+# ---AUTO-Generated---
+# .gitignores/docs.gitignore
+# Published documentation (docs/)
+!docs/
+!docs/DEVELOPMENT.md
+!docs/DEVELOPMENT.en.md
+# .gitignores/locales.gitignore
+# Published locale dictionaries (locales/)
+!locales/
+!locales/en.json
+!locales/ja.json
+# .gitignores/root.gitignore
+# Published root files
+!index.html
+!style.css
+!app.js
+!README.md
+!README.en.md
+!LICENSE.MIT
+!NOTICE.md
+# .gitignores/src.gitignore
+# Published source modules (src/)
+!src/
+!src/i18n.js
+# .gitignores/tests.gitignore
+# Published automated tests (tests/)
+!tests/
+!tests/i18n.test.mjs

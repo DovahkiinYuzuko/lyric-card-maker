@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lyric Card Maker</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body id="top">
+  <div class="page-shell">
+    <!-- Full-width Title Block -->
+    <header class="title-block">
+      <div>
+        <h1 class="phrase" data-i18n-html="header.titleHtml"></h1>
+        <p class="title-sub phrase" data-i18n-html="header.subtitleHtml"></p>
+      </div>
+      <div class="title-actions">
+        <button id="btnOpenHelpHeader" type="button" class="key-btn phrase">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M9.5 9.5a2.5 2.5 0 0 1 4.7 1.2c0 1.6-2.2 2-2.2 3.3" />
+            <path d="M12 17h.01" />
+          </svg>
+          <span data-i18n-html="header.helpButtonHtml"></span>
+        </button>
+        <button id="btnQuickExportVideo" type="button" class="key-btn key-btn--primary phrase">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16" />
+          </svg>
+          <span data-i18n-html="header.quickExportVideoHtml"></span>
+        </button>
+        <button id="btnQuickExportSrt" type="button" class="key-btn phrase">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+            <path d="M14 3v5h5M9 13h6M9 17h4" />
+          </svg>
+          <span data-i18n-html="header.quickExportSrtHtml"></span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Symmetric 3-Column Layout -->
+    <div class="doc-grid doc-grid--centered-left">
+      <!-- Desktop Sticky INDEX Rail -->
+      <aside class="toc-rail">
+        <p class="toc-heading mono" data-i18n="toc.heading"></p>
+        <nav data-i18n-attr="aria-label:toc.navAria">
+          <ul class="toc-list" id="desktopTocList">
+            <li><a class="toc-link phrase" href="#sec-preview" aria-current="location" data-i18n-html="toc.previewHtml"></a></li>
+            <li><a class="toc-link toc-link--sub phrase" href="#sec-timeline" data-i18n-html="toc.timelineHtml"></a></li>
+            <li><a class="toc-link phrase" href="#sec-style" data-i18n-html="toc.styleHtml"></a></li>
+            <li><a class="toc-link toc-link--sub phrase" href="#sec-detail" data-i18n-html="toc.detailHtml"></a></li>
+            <li><a class="toc-link phrase" href="#sec-lyrics" data-i18n-html="toc.lyricsHtml"></a></li>
+            <li><a class="toc-link phrase" href="#sec-export" data-i18n-html="toc.exportHtml"></a></li>
+          </ul>
+        </nav>
+      </aside>
+
+      <!-- Centered Main Column -->
+      <main class="main-stack">
+        <!-- Mobile Disclosure INDEX -->
+        <details class="toc-mobile">
+          <summary class="phrase">
+            <span data-i18n-html="toc.mobileSummaryHtml"></span>
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </summary>
+          <div class="toc-mobile-body">
+            <nav data-i18n-attr="aria-label:toc.navMobileAria">
+              <ul class="toc-list" id="mobileTocList">
+                <li><a class="toc-link phrase" href="#sec-preview" data-i18n-html="toc.previewHtml"></a></li>
+                <li><a class="toc-link toc-link--sub phrase" href="#sec-timeline" data-i18n-html="toc.timelineHtml"></a></li>
+                <li><a class="toc-link phrase" href="#sec-style" data-i18n-html="toc.styleHtml"></a></li>
+                <li><a class="toc-link toc-link--sub phrase" href="#sec-detail" data-i18n-html="toc.detailHtml"></a></li>
+                <li><a class="toc-link phrase" href="#sec-lyrics" data-i18n-html="toc.lyricsHtml"></a></li>
+                <li><a class="toc-link phrase" href="#sec-export" data-i18n-html="toc.exportHtml"></a></li>
+              </ul>
+            </nav>
+          </div>
+        </details>
+
+        <!-- Section 1: Preview Card (Welded Spec Bar) -->
+        <section class="draft-card" aria-labelledby="sec-preview">
+          <div class="spec-bar">
+            <span class="spec-cell mono" id="specResolution">1920 × 1080</span>
+            <span class="spec-cell" id="specPlacement"></span>
+            <span class="spec-cell spec-cell--muted mono" id="specCueCount"></span>
+            <span class="spec-cell spec-cell--push spec-cell--ok" id="specState"></span>
+          </div>
+          <div class="draft-card-body">
+            <h2 id="sec-preview" class="phrase" data-i18n-html="preview.headingHtml"></h2>
+
+            <div class="toolbar-row">
+              <div class="toolbar-group">
+                <button id="bgModeGradient" type="button" class="key-btn key-btn--sm phrase" aria-pressed="true">
+                  <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="5" width="18" height="14" rx="1" />
+                    <path d="M7 5v14M17 5v14" />
+                  </svg>
+                  <span data-i18n-html="preview.bgGradientHtml"></span>
+                </button>
+                <button id="bgModeChecker" type="button" class="key-btn key-btn--sm phrase" aria-pressed="false">
+                  <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="4" y="4" width="16" height="16" rx="1" />
+                    <path d="M4 12h16M12 4v16" />
+                  </svg>
+                  <span data-i18n-html="preview.bgCheckerHtml"></span>
+                </button>
+                <label for="inputBgImage" class="key-btn key-btn--sm phrase">
+                  <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="5" width="18" height="14" rx="1" />
+                    <circle cx="8.5" cy="10" r="1.5" />
+                    <path d="M21 15l-5-4-4 4-3-2-6 5" />
+                  </svg>
+                  <span data-i18n-html="preview.bgImagePickHtml"></span>
+                </label>
+                <input id="inputBgImage" type="file" accept="image/*" class="file-input-hidden" />
+                <button id="btnClearBgImage" type="button" class="key-btn key-btn--sm key-btn--danger phrase" hidden>
+                  <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M6 6l12 12M18 6L6 18" />
+                  </svg>
+                  <span data-i18n-html="preview.bgImageClearHtml"></span>
+                </button>
+              </div>
+              <div class="toolbar-group">
+                <label for="inputAudio" class="key-btn key-btn--sm phrase">
+                  <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M9 18V6l11-2v12" />
+                    <circle cx="6.5" cy="18" r="2.5" />
+                    <circle cx="17.5" cy="16" r="2.5" />
+                  </svg>
+                  <span data-i18n-html="preview.audioPickHtml"></span>
+                </label>
+                <input id="inputAudio" type="file" accept="audio/*" class="file-input-hidden" />
+                <button id="btnClearAudio" type="button" class="key-btn key-btn--sm key-btn--danger phrase" hidden>
+                  <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M6 6l12 12M18 6L6 18" />
+                  </svg>
+                  <span data-i18n-html="preview.audioClearHtml"></span>
+                </button>
+              </div>
+            </div>
+
+            <div class="stage-frame">
+              <canvas id="previewCanvas" data-i18n-attr="aria-label:preview.canvasAria"></canvas>
+            </div>
+
+            <div class="transport-bar">
+              <div class="transport-row">
+                <button id="btnPlayPause" type="button" class="key-btn key-btn--primary phrase">
+                  <svg id="iconPlaySvg" class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M7 5l12 7-12 7V5z" />
+                  </svg>
+                  <span id="labelPlayPause"></span>
+                </button>
+                <button id="btnResetTime" type="button" class="key-btn phrase">
+                  <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M6 6v12M18 6l-9 6 9 6V6z" />
+                  </svg>
+                  <span data-i18n-html="preview.toStartHtml"></span>
+                </button>
+                <div class="seek-wrap">
+                  <input id="seekBar" type="range" min="0" max="24" step="0.01" value="0" class="draft-range" data-i18n-attr="aria-label:preview.seekAria" />
+                  <div class="time-readout mono">
+                    <span id="timeCurrent">00:00.00</span>
+                    <span id="timeTotal">00:24.00</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Audio Volume Controls -->
+              <div class="volume-bar">
+                <button id="btnMute" type="button" class="key-btn key-btn--sm phrase" aria-pressed="false">
+                  <svg id="iconVolumeSvg" class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M4 10v4h4l5 4V6L8 10H4z" />
+                    <path d="M16.5 8.5a5 5 0 0 1 0 7" />
+                    <path d="M19 6a8.5 8.5 0 0 1 0 12" />
+                  </svg>
+                  <span id="labelMute"></span>
+                </button>
+                <div class="volume-slider-wrap">
+                  <input id="rangeVolume" type="range" min="0" max="100" step="1" value="80" class="draft-range" data-i18n-attr="aria-label:preview.volumeAria" />
+                </div>
+                <span id="valVolume" class="volume-val mono">80%</span>
+                <span id="audioStatusText" class="audio-file-label"></span>
+              </div>
+            </div>
+            <audio id="audioPlayer" hidden></audio>
+
+            <h3 id="sec-timeline" class="phrase" data-i18n-html="timeline.headingHtml"></h3>
+            <div id="cueList" class="cue-list" role="region" data-i18n-attr="aria-label:timeline.listAria"></div>
+          </div>
+        </section>
+
+        <!-- Section 2: Style & Layout -->
+        <section class="draft-panel" aria-labelledby="sec-style">
+          <div class="toolbar-row">
+            <h2 id="sec-style" class="phrase section-heading-bare" data-i18n-html="style.headingHtml"></h2>
+            <button id="btnResetStyle" type="button" class="key-btn key-btn--sm phrase">
+              <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 12a8 8 0 1 0 2.3-5.6L4 8.7M4 4v4.7h4.7" />
+              </svg>
+              <span data-i18n-html="style.resetHtml"></span>
+            </button>
+          </div>
+          <div class="section-rule"></div>
+
+          <div class="control-grid">
+            <div class="field">
+              <div class="field-label-row">
+                <span class="phrase" data-i18n-html="style.positionLabelHtml"></span>
+              </div>
+              <div class="key-group">
+                <button id="btnPosLeft" type="button" class="key-btn phrase" aria-pressed="true">
+                  <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="16" rx="1" />
+                    <path d="M9 4v16" />
+                  </svg>
+                  <span data-i18n="style.posLeft"></span>
+                </button>
+                <button id="btnPosRight" type="button" class="key-btn phrase" aria-pressed="false">
+                  <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="16" rx="1" />
+                    <path d="M15 4v16" />
+                  </svg>
+                  <span data-i18n="style.posRight"></span>
+                </button>
+              </div>
+            </div>
+
+            <div class="field">
+              <div class="field-label-row">
+                <span class="phrase" data-i18n-html="style.alignLabelHtml"></span>
+              </div>
+              <div class="key-group">
+                <button id="btnAlignLeft" type="button" class="key-btn phrase" aria-pressed="true">
+                  <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M4 6h16M4 12h11M4 18h14" />
+                  </svg>
+                  <span data-i18n="style.alignLeft"></span>
+                </button>
+                <button id="btnAlignRight" type="button" class="key-btn phrase" aria-pressed="false">
+                  <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M4 6h16M9 12h11M6 18h14" />
+                  </svg>
+                  <span data-i18n="style.alignRight"></span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Custom Dropdown: Resolution -->
+            <div class="field">
+              <div class="field-label-row">
+                <span id="labelRes" class="phrase" data-i18n-html="style.resolutionLabelHtml"></span>
+              </div>
+              <div class="custom-select" data-select="resolution">
+                <button id="triggerRes" type="button" class="key-btn custom-select-trigger"
+                  aria-haspopup="listbox" aria-expanded="false" aria-labelledby="labelRes triggerRes">
+                  <span id="textRes"></span>
+                  <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M6 9l6 6 6-6" />
+                  </svg>
+                </button>
+                <ul id="menuRes" class="custom-select-menu" role="listbox" aria-labelledby="labelRes" hidden></ul>
+              </div>
+            </div>
+
+            <!-- Custom Dropdown: Font -->
+            <div class="field">
+              <div class="field-label-row">
+                <span id="labelFont" class="phrase" data-i18n-html="style.fontLabelHtml"></span>
+              </div>
+              <div class="custom-select" data-select="font">
+                <button id="triggerFont" type="button" class="key-btn custom-select-trigger"
+                  aria-haspopup="listbox" aria-expanded="false" aria-labelledby="labelFont triggerFont">
+                  <span id="textFont"></span>
+                  <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M6 9l6 6 6-6" />
+                  </svg>
+                </button>
+                <ul id="menuFont" class="custom-select-menu" role="listbox" aria-labelledby="labelFont" hidden></ul>
+              </div>
+            </div>
+          </div>
+
+          <div id="customResGrid" class="custom-res-grid" hidden>
+            <div class="field">
+              <label for="inputCustomW" class="field-label-row"><span data-i18n="style.customWidth"></span></label>
+              <input id="inputCustomW" type="number" min="240" max="3840" step="2" value="1920" class="well-input well-input--mono" />
+            </div>
+            <div class="field">
+              <label for="inputCustomH" class="field-label-row"><span data-i18n="style.customHeight"></span></label>
+              <input id="inputCustomH" type="number" min="240" max="3840" step="2" value="1080" class="well-input well-input--mono" />
+            </div>
+          </div>
+
+          <h3 id="sec-detail" class="phrase" data-i18n-html="detail.headingHtml"></h3>
+          <div class="control-grid">
+            <div class="field">
+              <div class="field-label-row">
+                <label for="rangeBgOpacity" class="phrase" data-i18n-html="detail.bgOpacityHtml"></label>
+                <span id="valBgOpacity" class="field-val mono">72%</span>
+              </div>
+              <input id="rangeBgOpacity" type="range" min="0" max="95" step="1" value="72" class="draft-range" />
+            </div>
+
+            <div class="field">
+              <div class="field-label-row">
+                <label for="rangeBandWidth" class="phrase" data-i18n-html="detail.bandWidthHtml"></label>
+                <span id="valBandWidth" class="field-val mono">44%</span>
+              </div>
+              <input id="rangeBandWidth" type="range" min="20" max="100" step="1" value="44" class="draft-range" />
+            </div>
+
+            <div class="field">
+              <div class="field-label-row">
+                <label for="rangeFontSize" class="phrase" data-i18n-html="detail.fontSizeHtml"></label>
+                <span id="valFontSize" class="field-val mono">40px</span>
+              </div>
+              <input id="rangeFontSize" type="range" min="20" max="88" step="1" value="40" class="draft-range" />
+            </div>
+
+            <div class="field">
+              <div class="field-label-row">
+                <label for="rangeLineGap" class="phrase" data-i18n-html="detail.lineGapHtml"></label>
+                <span id="valLineGap" class="field-val mono">34px</span>
+              </div>
+              <input id="rangeLineGap" type="range" min="12" max="80" step="2" value="34" class="draft-range" />
+            </div>
+
+            <div class="field">
+              <div class="field-label-row">
+                <label for="rangeFocusY" class="phrase" data-i18n-html="detail.focusYHtml"></label>
+                <span id="valFocusY" class="field-val mono">42%</span>
+              </div>
+              <input id="rangeFocusY" type="range" min="20" max="75" step="1" value="42" class="draft-range" />
+            </div>
+
+            <div class="field">
+              <div class="field-label-row">
+                <label for="rangeMarginX" class="phrase" data-i18n-html="detail.marginXHtml"></label>
+                <span id="valMarginX" class="field-val mono">56px</span>
+              </div>
+              <input id="rangeMarginX" type="range" min="16" max="180" step="2" value="56" class="draft-range" />
+            </div>
+
+            <div class="field">
+              <div class="field-label-row">
+                <label for="rangeScrollMs" class="phrase" data-i18n-html="detail.scrollMsHtml"></label>
+                <span id="valScrollMs" class="field-val mono">420ms</span>
+              </div>
+              <input id="rangeScrollMs" type="range" min="120" max="900" step="20" value="420" class="draft-range" />
+            </div>
+
+            <div class="field">
+              <div class="field-label-row">
+                <label for="rangeLastDur" class="phrase" data-i18n-html="detail.lastDurHtml"></label>
+                <span id="valLastDur" class="field-val mono">4.0s</span>
+              </div>
+              <input id="rangeLastDur" type="range" min="1" max="12" step="0.5" value="4" class="draft-range" />
+            </div>
+          </div>
+        </section>
+
+        <!-- Section 3: Lyrics Input -->
+        <section class="draft-panel" aria-labelledby="sec-lyrics">
+          <div class="toolbar-row">
+            <h2 id="sec-lyrics" class="phrase section-heading-bare" data-i18n-html="lyrics.headingHtml"></h2>
+            <div class="toolbar-group">
+              <label for="inputLrcFile" class="key-btn key-btn--sm phrase">
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                </svg>
+                <span data-i18n-html="lyrics.openFileHtml"></span>
+              </label>
+              <input id="inputLrcFile" type="file" accept=".lrc,.txt" class="file-input-hidden" />
+              <button id="btnLoadSample" type="button" class="key-btn key-btn--sm phrase">
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                  <path d="M14 3v5h5M12 11v6M9 14h6" />
+                </svg>
+                <span data-i18n-html="lyrics.loadSampleHtml"></span>
+              </button>
+              <button id="btnOpenHelpLyrics" type="button" class="key-btn key-btn--sm phrase">
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M9.5 9.5a2.5 2.5 0 0 1 4.7 1.2c0 1.6-2.2 2-2.2 3.3" />
+                  <path d="M12 17h.01" />
+                </svg>
+                <span data-i18n-html="lyrics.helpButtonHtml"></span>
+              </button>
+            </div>
+          </div>
+          <div class="section-rule"></div>
+
+          <textarea id="lrcInput" rows="10" spellcheck="false" class="well-input well-input--mono"
+            data-i18n-attr="placeholder:lyrics.placeholder"></textarea>
+          <p class="field-help phrase" data-i18n-html="lyrics.helpHtml"></p>
+        </section>
+
+        <!-- Section 4: Export -->
+        <section class="draft-panel" aria-labelledby="sec-export">
+          <h2 id="sec-export" class="phrase" data-i18n-html="export.headingHtml"></h2>
+
+          <div class="export-grid">
+            <div class="export-box">
+              <div>
+                <p class="export-title phrase" data-i18n-html="export.videoTitleHtml"></p>
+                <p class="export-desc phrase" data-i18n-html="export.videoDescHtml"></p>
+              </div>
+              <div class="export-actions">
+                <button id="btnExportWebmAlpha" type="button" class="key-btn key-btn--primary phrase">
+                  <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16" />
+                  </svg>
+                  <span data-i18n-html="export.videoAlphaHtml"></span>
+                </button>
+                <button id="btnExportWebmBlack" type="button" class="key-btn phrase">
+                  <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="4" y="5" width="16" height="14" rx="1" />
+                    <path d="M10 9l5 3-5 3V9z" />
+                  </svg>
+                  <span data-i18n-html="export.videoBlackHtml"></span>
+                </button>
+              </div>
+            </div>
+
+            <div class="export-box">
+              <div>
+                <p class="export-title phrase" data-i18n-html="export.assetsTitleHtml"></p>
+                <p class="export-desc phrase" data-i18n-html="export.assetsDescHtml"></p>
+              </div>
+              <div class="export-actions">
+                <button id="btnExportSrt" type="button" class="key-btn phrase">
+                  <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="5" width="18" height="14" rx="1" />
+                    <path d="M7 13h4M13 13h4M7 16h10" />
+                  </svg>
+                  <span data-i18n-html="export.srtHtml"></span>
+                </button>
+                <button id="btnExportExo" type="button" class="key-btn phrase">
+                  <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 4l8 4.5-8 4.5-8-4.5L12 4z" />
+                    <path d="M4 13l8 4.5 8-4.5" />
+                  </svg>
+                  <span data-i18n-html="export.exoHtml"></span>
+                </button>
+                <button id="btnExportBgPng" type="button" class="key-btn phrase">
+                  <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="4" y="4" width="16" height="16" rx="1" />
+                    <path d="M11 4v16" />
+                  </svg>
+                  <span data-i18n-html="export.bgPngHtml"></span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div id="recordStatus" class="record-status" hidden>
+            <span id="recordStatusText" class="mono"></span>
+            <button id="btnCancelRecord" type="button" class="key-btn key-btn--sm key-btn--danger phrase">
+              <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
+              <span data-i18n-html="export.cancelHtml"></span>
+            </button>
+            <div class="progress-track">
+              <div id="recordProgressFill" class="progress-fill"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Right balance track -->
+      <div aria-hidden="true"></div>
+    </div>
+
+    <!-- Full-width Colophon Footer -->
+    <footer class="colophon-footer">
+      <span class="mono" data-i18n="footer.brand"></span>
+      <a href="#top" class="key-btn key-btn--sm phrase">
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 19V5m0 0l-5 5m5-5l5 5" />
+        </svg>
+        <span data-i18n-html="footer.backToTopHtml"></span>
+      </a>
+    </footer>
+  </div>
+
+  <!-- Help Modal (LRC Guide) -->
+  <div id="helpModalBackdrop" class="modal-backdrop" hidden>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="helpModalTitle">
+      <div class="modal-header">
+        <h2 id="helpModalTitle" class="phrase section-heading-bare" data-i18n-html="helpModal.titleHtml"></h2>
+        <button id="btnCloseHelp" type="button" class="key-btn key-btn--sm phrase">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+          <span data-i18n-html="helpModal.closeHtml"></span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div>
+          <p class="modal-section-title phrase" data-i18n-html="helpModal.basicTitleHtml"></p>
+          <p class="phrase" style="margin: 0;" data-i18n-html="helpModal.basicDescHtml"></p>
+          <pre class="modal-code" data-i18n="helpModal.basicExample"></pre>
+        </div>
+
+        <div>
+          <p class="modal-section-title phrase" data-i18n-html="helpModal.tipsTitleHtml"></p>
+          <ul class="modal-list">
+            <li class="phrase" data-i18n-html="helpModal.tipEmptyHtml"></li>
+            <li class="phrase" data-i18n-html="helpModal.tipTitleHtml"></li>
+            <li class="phrase" data-i18n-html="helpModal.tipOffsetHtml"></li>
+            <li class="phrase" data-i18n-html="helpModal.tipInlineHtml"></li>
+          </ul>
+        </div>
+
+        <div>
+          <p class="modal-section-title phrase" data-i18n-html="helpModal.formatsTitleHtml"></p>
+          <ul class="modal-list">
+            <li class="phrase" data-i18n-html="helpModal.formatVideoHtml"></li>
+            <li class="phrase" data-i18n-html="helpModal.formatAssetsHtml"></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Sheet for Custom Dropdowns -->
+  <div id="mobileSheetBackdrop" class="sheet-backdrop" hidden>
+    <div class="sheet-dialog" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+      <div class="sheet-header">
+        <strong id="sheetTitle" class="phrase" data-i18n="sheet.defaultTitle"></strong>
+        <button id="btnCloseSheet" type="button" class="key-btn key-btn--sm phrase">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+          <span data-i18n-html="sheet.closeHtml"></span>
+        </button>
+      </div>
+      <ul id="sheetList" class="sheet-list" role="listbox"></ul>
+    </div>
+  </div>
+
+  <!-- Non-intrusive Notice Bar -->
+  <div id="noticeBar" class="notice-bar" role="status" aria-live="polite"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

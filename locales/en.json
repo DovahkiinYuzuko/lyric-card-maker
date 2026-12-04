@@ -1,0 +1,157 @@
+{
+  "meta": {
+    "title": "Lyric Card Maker"
+  },
+  "header": {
+    "titleHtml": "Lyric Card Maker",
+    "subtitleHtml": "Load timed lyrics, preview a vertical scrolling lyric card, and export it.",
+    "helpButtonHtml": "Format Help",
+    "quickExportVideoHtml": "Export Alpha Video",
+    "quickExportSrtHtml": "Export Subtitles"
+  },
+  "toc": {
+    "heading": "INDEX",
+    "navAria": "Table of contents",
+    "navMobileAria": "Table of contents (mobile)",
+    "mobileSummaryHtml": "Table of contents",
+    "previewHtml": "Preview",
+    "timelineHtml": "Lyric Flow",
+    "styleHtml": "Style &amp; Layout",
+    "detailHtml": "Fine Tuning",
+    "lyricsHtml": "Lyrics Input",
+    "exportHtml": "Save &amp; Export"
+  },
+  "spec": {
+    "cueCount": "{count} lines",
+    "placement": "{position} / {align}",
+    "stateIdle": "Idle",
+    "statePlaying": "Playing",
+    "stateExporting": "Exporting"
+  },
+  "preview": {
+    "headingHtml": "Preview",
+    "canvasAria": "Lyric card preview",
+    "bgGradientHtml": "Stage",
+    "bgCheckerHtml": "Transparency",
+    "bgImagePickHtml": "Background Image",
+    "bgImageClearHtml": "Remove Background",
+    "audioPickHtml": "Sync Audio",
+    "audioClearHtml": "Remove Audio",
+    "play": "Play",
+    "pause": "Pause",
+    "toStartHtml": "Start",
+    "seekAria": "Playback position",
+    "volume": "Volume",
+    "muted": "Muted",
+    "volumeAria": "Audio volume",
+    "audioNone": "No audio (silent playback)"
+  },
+  "timeline": {
+    "headingHtml": "Lyric Flow",
+    "listAria": "Lyrics timeline",
+    "empty": "No timed lyrics found"
+  },
+  "style": {
+    "headingHtml": "Style &amp; Layout",
+    "resetHtml": "Reset Defaults",
+    "positionLabelHtml": "Card Side (Edge Fade)",
+    "posLeft": "Left",
+    "posRight": "Right",
+    "alignLabelHtml": "Text Alignment",
+    "alignLeft": "Align Left",
+    "alignRight": "Align Right",
+    "resolutionLabelHtml": "Frame Size",
+    "fontLabelHtml": "Font",
+    "customWidth": "Width",
+    "customHeight": "Height",
+    "resolutions": {
+      "1920x1080": "1920 × 1080 (Landscape)",
+      "1280x720": "1280 × 720 (HD)",
+      "1080x1920": "1080 × 1920 (Portrait)",
+      "640x1080": "640 × 1080 (Lyric Band Only)",
+      "custom": "Custom Size"
+    },
+    "fonts": {
+      "Yu Gothic": "Yu Gothic",
+      "Meiryo": "Meiryo",
+      "MS UI Gothic": "MS UI Gothic"
+    }
+  },
+  "detail": {
+    "headingHtml": "Fine Tuning",
+    "bgOpacityHtml": "Band Darkness",
+    "bandWidthHtml": "Band Width",
+    "fontSizeHtml": "Font Size",
+    "lineGapHtml": "Line Spacing",
+    "focusYHtml": "Active Line Height",
+    "marginXHtml": "Edge Margin",
+    "scrollMsHtml": "Scroll Smoothness",
+    "lastDurHtml": "Hold Last Line"
+  },
+  "lyrics": {
+    "headingHtml": "Lyrics Input",
+    "openFileHtml": "Open File",
+    "loadSampleHtml": "Load Sample",
+    "helpButtonHtml": "LRC Guide",
+    "placeholder": "[00:00.00]...\n[00:03.00]Paste timed lyrics here or drop an LRC file",
+    "helpHtml": "Paste timed lyrics or drop a file to load. Long lines wrap naturally at phrase boundaries."
+  },
+  "export": {
+    "headingHtml": "Save &amp; Export",
+    "videoTitleHtml": "Scrolling Lyric Card Video",
+    "videoDescHtml": "Export the vertical scrolling lyric card as a video matching the preview.",
+    "videoAlphaHtml": "Save with Alpha",
+    "videoBlackHtml": "Save with Black BG",
+    "assetsTitleHtml": "Subtitles &amp; Assets for Editors",
+    "assetsDescHtml": "Export subtitle files or the faded dark band image when you want to adjust text or placement later.",
+    "srtHtml": "YMM4 (.srt)",
+    "exoHtml": "AviUtl (.exo)",
+    "bgPngHtml": "Band Only (.png)",
+    "cancelHtml": "Cancel",
+    "preparing": "Preparing export...",
+    "progressOffline": "Exporting video {pct}% ({current} / {total})",
+    "progressRealtime": "Exporting video {current} / {total}"
+  },
+  "footer": {
+    "brand": "LYRIC CARD MAKER",
+    "backToTopHtml": "Back to Top"
+  },
+  "helpModal": {
+    "titleHtml": "Lyrics (LRC) Format Guide",
+    "closeHtml": "Close",
+    "basicTitleHtml": "Basic Syntax",
+    "basicDescHtml": "Prefix each line with <span class=\"inline-code\">[mm:ss.ms]</span>. Fractions can be omitted, such as <span class=\"inline-code\">[00:08]</span>.",
+    "basicExample": "[00:00.00](Intro)\n[00:08.50]First line of lyrics\n[00:12.00]Next line of lyrics\n[00:16.50]",
+    "tipsTitleHtml": "Helpful Tags",
+    "tipEmptyHtml": "<strong>Empty timestamp line</strong>: A line with no text such as <span class=\"inline-code\">[00:16.50]</span> ends the previous lyric line at that time.",
+    "tipTitleHtml": "<strong>Title tag</strong>: Adding <span class=\"inline-code\">[ti:Song Title]</span> uses that title for exported filenames.",
+    "tipOffsetHtml": "<strong>Global offset</strong>: Adding <span class=\"inline-code\">[offset:500]</span> (milliseconds) shifts all timestamps together.",
+    "tipInlineHtml": "<strong>Inline word tags</strong>: Word-level tags like <span class=\"inline-code\">&lt;00:08.50&gt;</span> are automatically stripped when loading.",
+    "formatsTitleHtml": "Choosing an Export Format",
+    "formatVideoHtml": "<strong>Save with Alpha / Black BG</strong>: Exports the scrolling lyric card as a video. Selecting \"640 × 1080 (Lyric Band Only)\" keeps export lighter.",
+    "formatAssetsHtml": "<strong>YMM4 (.srt) / AviUtl (.exo) / Band Only (.png)</strong>: Export editable subtitles and background band separately for fine-tuning in video editors."
+  },
+  "sheet": {
+    "defaultTitle": "Select",
+    "closeHtml": "Close"
+  },
+  "notice": {
+    "alreadyExporting": "A video export is already in progress",
+    "noLyrics": "No timed lyrics available to export",
+    "exportCanceled": "Video export canceled",
+    "videoSaved": "Lyric card video saved",
+    "videoUnsupported": "Video export is not supported in this browser",
+    "videoStartFailed": "Could not start video export",
+    "bgImageLoaded": "Background image loaded",
+    "audioLoaded": "Audio file loaded",
+    "styleReset": "Style settings reset to defaults",
+    "lrcLoaded": "Lyrics file loaded",
+    "sampleLoaded": "Sample lyrics loaded",
+    "srtSaved": "Subtitle file saved",
+    "exoSaved": "AviUtl file saved",
+    "bgPngSaved": "Background band image saved"
+  },
+  "sample": {
+    "lrc": "[ti:Midnight Signal]\n[00:00.00](Intro)\n[00:02.20]By the window just before dawn\n[00:05.00]Pale light spills across the floor\n[00:08.10]Unspoken thoughts quietly sway in the dark\n[00:11.60]Holding pieces of passing seasons in my palm\n[00:15.20]Distant city lights blur into the night\n[00:18.80]I want to keep listening until morning comes"
+  }
+}

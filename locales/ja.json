@@ -1,0 +1,157 @@
+{
+  "meta": {
+    "title": "歌詞カード作成"
+  },
+  "header": {
+    "titleHtml": "歌詞カード<wbr>作成",
+    "subtitleHtml": "時間つきの<wbr>歌詞を<wbr>読み込み、縦に<wbr>流れる<wbr>歌詞カードを<wbr>確認して<wbr>保存できます。",
+    "helpButtonHtml": "書き方<wbr>ヘルプ",
+    "quickExportVideoHtml": "透過動画を<wbr>保存",
+    "quickExportSrtHtml": "字幕を<wbr>保存"
+  },
+  "toc": {
+    "heading": "INDEX",
+    "navAria": "このページの目次",
+    "navMobileAria": "このページの目次（モバイル）",
+    "mobileSummaryHtml": "このページの<wbr>目次",
+    "previewHtml": "プレビュー",
+    "timelineHtml": "歌詞の<wbr>流れ",
+    "styleHtml": "見た目と<wbr>配置",
+    "detailHtml": "細かな<wbr>調整",
+    "lyricsHtml": "歌詞の<wbr>入力",
+    "exportHtml": "保存と<wbr>書き出し"
+  },
+  "spec": {
+    "cueCount": "{count} 行",
+    "placement": "{position} / {align}",
+    "stateIdle": "待機中",
+    "statePlaying": "再生中",
+    "stateExporting": "書き出し中"
+  },
+  "preview": {
+    "headingHtml": "プレビュー",
+    "canvasAria": "歌詞カードのプレビュー",
+    "bgGradientHtml": "映像風",
+    "bgCheckerHtml": "透過確認",
+    "bgImagePickHtml": "背景画像を<wbr>選ぶ",
+    "bgImageClearHtml": "背景を<wbr>外す",
+    "audioPickHtml": "音源を<wbr>合わせる",
+    "audioClearHtml": "音源を<wbr>外す",
+    "play": "再生",
+    "pause": "一時停止",
+    "toStartHtml": "先頭へ",
+    "seekAria": "再生位置",
+    "volume": "音量",
+    "muted": "消音中",
+    "volumeAria": "音源の音量",
+    "audioNone": "音源なし（無音で再生）"
+  },
+  "timeline": {
+    "headingHtml": "歌詞の<wbr>流れ",
+    "listAria": "歌詞の一覧",
+    "empty": "時間つきの歌詞がありません"
+  },
+  "style": {
+    "headingHtml": "見た目と<wbr>配置",
+    "resetHtml": "初期値に<wbr>戻す",
+    "positionLabelHtml": "カードの<wbr>位置（端フェード）",
+    "posLeft": "左端",
+    "posRight": "右端",
+    "alignLabelHtml": "文字の<wbr>揃え",
+    "alignLeft": "左寄せ",
+    "alignRight": "右寄せ",
+    "resolutionLabelHtml": "画面サイズ",
+    "fontLabelHtml": "書体",
+    "customWidth": "横幅",
+    "customHeight": "高さ",
+    "resolutions": {
+      "1920x1080": "1920 × 1080（横長）",
+      "1280x720": "1280 × 720（標準）",
+      "1080x1920": "1080 × 1920（縦長）",
+      "640x1080": "640 × 1080（歌詞帯のみ）",
+      "custom": "自分でサイズを指定"
+    },
+    "fonts": {
+      "Yu Gothic": "游ゴシック",
+      "Meiryo": "メイリオ",
+      "MS UI Gothic": "MS UI Gothic"
+    }
+  },
+  "detail": {
+    "headingHtml": "細かな<wbr>調整",
+    "bgOpacityHtml": "薄い黒の<wbr>濃さ",
+    "bandWidthHtml": "黒帯の<wbr>横幅",
+    "fontSizeHtml": "文字の<wbr>大きさ",
+    "lineGapHtml": "行の<wbr>間隔",
+    "focusYHtml": "歌っている<wbr>行の<wbr>高さ",
+    "marginXHtml": "端からの<wbr>余白",
+    "scrollMsHtml": "スクロールの<wbr>なめらかさ",
+    "lastDurHtml": "最後の<wbr>行を<wbr>残す<wbr>時間"
+  },
+  "lyrics": {
+    "headingHtml": "歌詞の<wbr>入力",
+    "openFileHtml": "ファイルを<wbr>開く",
+    "loadSampleHtml": "見本を<wbr>入れる",
+    "helpButtonHtml": "LRCの<wbr>書き方",
+    "placeholder": "[00:00.00]...\n[00:03.00]ここに歌詞を貼り付けるか、ファイルをドロップ",
+    "helpHtml": "時間タグつきの<wbr>歌詞を<wbr>貼り付けるか、ファイルを<wbr>ドロップして<wbr>読み込めます。長い行は<wbr>文節の<wbr>切れ目で<wbr>自然に<wbr>折り返します。"
+  },
+  "export": {
+    "headingHtml": "保存と<wbr>書き出し",
+    "videoTitleHtml": "流れる<wbr>歌詞カード<wbr>動画",
+    "videoDescHtml": "プレビューと<wbr>同じように<wbr>縦へ<wbr>スクロールする<wbr>歌詞カードを<wbr>動画として<wbr>書き出します。",
+    "videoAlphaHtml": "背景透過で<wbr>保存",
+    "videoBlackHtml": "黒背景で<wbr>保存",
+    "assetsTitleHtml": "編集ソフト用の<wbr>字幕・素材",
+    "assetsDescHtml": "あとから<wbr>文字や<wbr>位置を<wbr>直したい<wbr>ときは、字幕データや<wbr>背景の<wbr>黒帯だけを<wbr>取り出せます。",
+    "srtHtml": "YMM4用 (.srt)",
+    "exoHtml": "AviUtl用 (.exo)",
+    "bgPngHtml": "黒帯のみ (.png)",
+    "cancelHtml": "中止",
+    "preparing": "書き出しを準備中...",
+    "progressOffline": "動画を作成中 {pct}%（{current} / {total}）",
+    "progressRealtime": "動画を作成中 {current} / {total}"
+  },
+  "footer": {
+    "brand": "LYRIC CARD MAKER",
+    "backToTopHtml": "先頭へ<wbr>戻る"
+  },
+  "helpModal": {
+    "titleHtml": "歌詞（LRC）の<wbr>書き方<wbr>ガイド",
+    "closeHtml": "閉じる",
+    "basicTitleHtml": "基本の<wbr>書式",
+    "basicDescHtml": "行の頭に <span class=\"inline-code\">[分:秒.ミリ秒]</span> をつけて歌詞を並べます。小数点以下を省いた <span class=\"inline-code\">[00:08]</span> でも読み込めます。",
+    "basicExample": "[00:00.00](間奏)\n[00:08.50]ここに最初の歌詞\n[00:12.00]次の行の歌詞\n[00:16.50]",
+    "tipsTitleHtml": "知っておくと<wbr>便利な<wbr>記法",
+    "tipEmptyHtml": "<strong>空の時刻行</strong>：<span class=\"inline-code\">[00:16.50]</span> のように文字を書かない行を置くと、その時刻で前の歌詞を区切れます。",
+    "tipTitleHtml": "<strong>曲名タグ</strong>：<span class=\"inline-code\">[ti:曲名]</span> を書いておくと、保存するときのファイル名にそのまま使われます。",
+    "tipOffsetHtml": "<strong>全体タイミング調整</strong>：<span class=\"inline-code\">[offset:500]</span>（ミリ秒）を入れると、歌詞全体の開始位置をまとめて前後にずらせます。",
+    "tipInlineHtml": "<strong>細かい時間タグ</strong>：<span class=\"inline-code\">&lt;00:08.50&gt;</span> のような単語単位のタグが混ざっていても自動で整えて読み込みます。",
+    "formatsTitleHtml": "保存形式の<wbr>使い分け",
+    "formatVideoHtml": "<strong>背景透過で保存 / 黒背景で保存</strong>：縦に流れる歌詞カードごと動画にします。画面サイズを「640 × 1080（歌詞帯のみ）」にすると軽く書き出せます。",
+    "formatAssetsHtml": "<strong>YMM4用 (.srt) / AviUtl用 (.exo) / 黒帯のみ (.png)</strong>：編集ソフト上で書体やタイミングをあとから微調整したいときに使えます。"
+  },
+  "sheet": {
+    "defaultTitle": "選択",
+    "closeHtml": "閉じる"
+  },
+  "notice": {
+    "alreadyExporting": "現在、動画を作成しています",
+    "noLyrics": "保存できる歌詞がありません",
+    "exportCanceled": "動画の作成を中止しました",
+    "videoSaved": "歌詞カードの動画を保存しました",
+    "videoUnsupported": "お使いの環境では動画の保存に対応していません",
+    "videoStartFailed": "動画の作成を開始できませんでした",
+    "bgImageLoaded": "背景画像を読み込みました",
+    "audioLoaded": "音源を読み込みました",
+    "styleReset": "見た目を初期値に戻しました",
+    "lrcLoaded": "歌詞ファイルを読み込みました",
+    "sampleLoaded": "見本の歌詞を入れました",
+    "srtSaved": "字幕ファイルを保存しました",
+    "exoSaved": "AviUtl用ファイルを保存しました",
+    "bgPngSaved": "黒帯画像を保存しました"
+  },
+  "sample": {
+    "lrc": "[ti:Midnight Signal]\n[00:00.00](間奏)\n[00:02.20]夜明け前の窓辺に\n[00:05.00]淡い光がこぼれ落ちて\n[00:08.10]言葉にならない想いが静かに揺れている\n[00:11.60]通り過ぎた季節の欠片を手のひらで確かめた\n[00:15.20]遠い街の灯りが滲んで見えた夜\n[00:18.80]このまま朝まで聴いていたい"
+  }
+}
