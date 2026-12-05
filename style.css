@@ -307,9 +307,21 @@ h3[id] {
   border-color: var(--sem-danger);
 }
 
-.key-btn:disabled {
+.key-btn:disabled,
+.key-btn[aria-disabled="true"] {
   opacity: 0.45;
   border-bottom-width: 1.5px;
+  cursor: not-allowed;
+}
+
+.key-btn[aria-disabled="true"] {
+  pointer-events: none;
+}
+
+.draft-range:disabled,
+.well-input:disabled,
+.cue-item:disabled {
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
@@ -999,6 +1011,11 @@ h3[id] {
 .notice-bar.is-visible {
   opacity: 1;
   transform: translateY(0);
+}
+
+.notice-bar--error {
+  border-left-color: var(--sem-danger);
+  color: var(--sem-danger);
 }
 
 /* Full-width Colophon Footer */

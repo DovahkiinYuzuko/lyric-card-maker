@@ -1,0 +1,202 @@
+import { getFontOption, wrapTextLines, getCueTiming } from './layout-engine.js';
+
+export function drawFadeBand(targetCtx, w, h, style) {
+  const bandW = Math.round(w * (style.bandWidthPct / 100));
+  const alpha = style.bgOpacity;
+  if (alpha <= 0 || bandW <= 0) return;
+
+  if (style.bandWidthPct >= 100) {
+    targetCtx.fillStyle = `rgba(0, 0, 0, ${alpha})`;
+    targetCtx.fillRect(0, 0, w, h);
+    return;
+  }
+
+  let grad;
+  if (style.position === 'left') {
+    grad = targetCtx.createLinearGradient(0, 0, bandW, 0);
+    grad.addColorStop(0, `rgba(0, 0, 0, ${alpha})`);
+    grad.addColorStop(0.68, `rgba(0, 0, 0, ${(alpha * 0.82).toFixed(3)})`);
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    targetCtx.fillStyle = grad;
+    targetCtx.fillRect(0, 0, bandW, h);
+  } else {
+    const startX = w - bandW;
+    grad = targetCtx.createLinearGradient(w, 0, startX, 0);
+    grad.addColorStop(0, `rgba(0, 0, 0, ${alpha})`);
+    grad.addColorStop(0.68, `rgba(0, 0, 0, ${(alpha * 0.82).toFixed(3)})`);
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    targetCtx.fillStyle = grad;
+    targetCtx.fillRect(startX, 0, bandW, h);
+  }
+}
+
+export function drawPreviewBackdrop(targetCtx, w, h, bgConfig) {
+  if (bgConfig.bgMode === 'image' && bgConfig.bgImage) {
+    const img = bgConfig.bgImage;
+    const scale = Math.max(w / img.width, h / img.height);
+    const dw = img.width * scale;
+    const dh = img.height * scale;
+    targetCtx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    return;
+  }
+
+  if (bgConfig.bgMode === 'checker') {
+    const cell = Math.max(20, Math.round(Math.min(w, h) / 26));
+    for (let y = 0; y < h; y += cell) {
+      for (let x = 0; x < w; x += cell) {
+        const even = ((Math.floor(x / cell) + Math.floor(y / cell)) % 2) === 0;
+        targetCtx.fillStyle = even ? '#323236' : '#222226';
+        targetCtx.fillRect(x, y, cell, cell);
+      }
+    }
+    return;
+  }
+
+  const bgGrad = targetCtx.createLinearGradient(0, 0, w, h);
+  bgGrad.addColorStop(0, '#1c2536');
+  bgGrad.addColorStop(0.55, '#2b3145');
+  bgGrad.addColorStop(1, '#3b2b3d');
+  targetCtx.fillStyle = bgGrad;
+  targetCtx.fillRect(0, 0, w, h);
+
+  const glow1 = targetCtx.createRadialGradient(w * 0.35, h * 0.32, 10, w * 0.35, h * 0.32, w * 0.42);
+  glow1.addColorStop(0, 'rgba(120, 175, 220, 0.30)');
+  glow1.addColorStop(1, 'rgba(120, 175, 220, 0)');
+  targetCtx.fillStyle = glow1;
+  targetCtx.fillRect(0, 0, w, h);
+
+  const glow2 = targetCtx.createRadialGradient(w * 0.72, h * 0.68, 10, w * 0.72, h * 0.68, w * 0.38);
+  glow2.addColorStop(0, 'rgba(210, 130, 155, 0.28)');
+  glow2.addColorStop(1, 'rgba(210, 130, 155, 0)');
+  targetCtx.fillStyle = glow2;
+  targetCtx.fillRect(0, 0, w, h);
+}
+
+export function renderLyricCardToContext(targetCtx, w, h, t, bgType, renderConfig) {
+  targetCtx.clearRect(0, 0, w, h);
+
+  if (bgType === 'preview') {
+    drawPreviewBackdrop(targetCtx, w, h, renderConfig);
+  } else if (bgType === 'black') {
+    targetCtx.fillStyle = '#000000';
+    targetCtx.fillRect(0, 0, w, h);
+  }
+
+  drawFadeBand(targetCtx, w, h, renderConfig);
+
+  const cues = renderConfig.cues;
+  if (!cues || cues.length === 0) return -1;
+
+  const fontCfg = getFontOption(renderConfig.fontKey);
+  const bandW = Math.round(w * (renderConfig.bandWidthPct / 100));
+  const maxTextW = Math.max(140, bandW - renderConfig.marginX * 1.6);
+  const baseSize = renderConfig.fontSize;
+  const activeScale = 1.12;
+  const lineHeight = baseSize * 1.38;
+
+  targetCtx.font = `700 ${Math.round(baseSize * activeScale)}px ${fontCfg.css}`;
+  const blocks = [];
+  let cursorY = 0;
+  for (let i = 0; i < cues.length; i++) {
+    const lines = wrapTextLines(targetCtx, cues[i].text, maxTextW);
+    const blockH = lines.length * lineHeight;
+    blocks.push({
+      index: i,
+      lines,
+      topY: cursorY,
+      centerY: cursorY + blockH / 2,
+      height: blockH
+    });
+    cursorY += blockH + renderConfig.lineGap;
+  }
+
+  const { activeIndex, progress } = getCueTiming(cues, renderConfig.scrollMs, t);
+
+  let scrollY;
+  if (activeIndex <= 0) {
+    scrollY = blocks[0].centerY;
+  } else {
+    const prevY = blocks[activeIndex - 1].centerY;
+    const curY = blocks[activeIndex].centerY;
+    scrollY = prevY + (curY - prevY) * progress;
+  }
+
+  const focusY = h * (renderConfig.focusYPct / 100);
+  const topFadeZone = h * 0.14;
+  const bottomFadeZone = h * 0.16;
+
+  let textX;
+  let align;
+  if (renderConfig.position === 'left') {
+    if (renderConfig.textAlign === 'left') {
+      align = 'left';
+      textX = renderConfig.marginX;
+    } else {
+      align = 'right';
+      textX = Math.max(renderConfig.marginX + 100, bandW - renderConfig.marginX * 0.85);
+    }
+  } else {
+    if (renderConfig.textAlign === 'right') {
+      align = 'right';
+      textX = w - renderConfig.marginX;
+    } else {
+      align = 'left';
+      textX = Math.min(w - renderConfig.marginX - 100, w - bandW + renderConfig.marginX * 0.85);
+    }
+  }
+
+  targetCtx.save();
+  targetCtx.textAlign = align;
+  targetCtx.textBaseline = 'middle';
+
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i];
+    const screenCenterY = focusY + (b.centerY - scrollY);
+    const blockTop = screenCenterY - b.height / 2;
+    const blockBottom = screenCenterY + b.height / 2;
+
+    if (blockBottom < -40 || blockTop > h + 40) continue;
+
+    let emphasis = 0;
+    if (i === activeIndex) {
+      emphasis = progress;
+    } else if (i === activeIndex - 1 && progress < 1) {
+      emphasis = 1 - progress;
+    }
+
+    const isPast = activeIndex >= 0 && i < activeIndex;
+    const baseAlpha = isPast ? 0.34 : 0.48;
+    const lineAlpha = baseAlpha + (1 - baseAlpha) * emphasis;
+
+    let edgeFade = 1;
+    if (screenCenterY < topFadeZone) {
+      edgeFade = Math.max(0, screenCenterY / topFadeZone);
+    } else if (screenCenterY > h - bottomFadeZone) {
+      edgeFade = Math.max(0, (h - screenCenterY) / bottomFadeZone);
+    }
+
+    const finalAlpha = Math.max(0, Math.min(1, lineAlpha * edgeFade));
+    if (finalAlpha <= 0.01) continue;
+
+    const size = baseSize * (1 + (activeScale - 1) * emphasis);
+    const weight = emphasis > 0.35 ? 700 : 500;
+
+    targetCtx.save();
+    targetCtx.globalAlpha = finalAlpha;
+    targetCtx.font = `${weight} ${size.toFixed(1)}px ${fontCfg.css}`;
+    targetCtx.fillStyle = '#ffffff';
+    targetCtx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+    targetCtx.shadowBlur = emphasis > 0.3 ? Math.max(8, size * 0.24) : 4;
+    targetCtx.shadowOffsetX = 0;
+    targetCtx.shadowOffsetY = 2;
+
+    const startLineY = screenCenterY - b.height / 2 + lineHeight / 2;
+    for (let li = 0; li < b.lines.length; li++) {
+      targetCtx.fillText(b.lines[li], textX, startLineY + li * lineHeight);
+    }
+    targetCtx.restore();
+  }
+
+  targetCtx.restore();
+  return activeIndex;
+}

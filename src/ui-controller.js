@@ -1,0 +1,437 @@
+import { RESOLUTION_OPTIONS, FONT_OPTIONS, getFontOption } from './layout-engine.js';
+import { formatTimeShort } from './lrc-parser.js';
+import { APP_STATES } from './state-machine.js';
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export function collectElements(doc = document) {
+  return {
+    specResolution: doc.getElementById('specResolution'),
+    specPlacement: doc.getElementById('specPlacement'),
+    specCueCount: doc.getElementById('specCueCount'),
+    specState: doc.getElementById('specState'),
+    canvas: doc.getElementById('previewCanvas'),
+    bgModeGradient: doc.getElementById('bgModeGradient'),
+    bgModeChecker: doc.getElementById('bgModeChecker'),
+    inputBgImage: doc.getElementById('inputBgImage'),
+    labelBgImage: doc.querySelector('label[for="inputBgImage"]'),
+    btnClearBgImage: doc.getElementById('btnClearBgImage'),
+    inputAudio: doc.getElementById('inputAudio'),
+    labelAudio: doc.querySelector('label[for="inputAudio"]'),
+    btnClearAudio: doc.getElementById('btnClearAudio'),
+    audioPlayer: doc.getElementById('audioPlayer'),
+    audioStatusText: doc.getElementById('audioStatusText'),
+    btnPlayPause: doc.getElementById('btnPlayPause'),
+    iconPlaySvg: doc.getElementById('iconPlaySvg'),
+    labelPlayPause: doc.getElementById('labelPlayPause'),
+    btnResetTime: doc.getElementById('btnResetTime'),
+    seekBar: doc.getElementById('seekBar'),
+    timeCurrent: doc.getElementById('timeCurrent'),
+    timeTotal: doc.getElementById('timeTotal'),
+    btnMute: doc.getElementById('btnMute'),
+    iconVolumeSvg: doc.getElementById('iconVolumeSvg'),
+    labelMute: doc.getElementById('labelMute'),
+    rangeVolume: doc.getElementById('rangeVolume'),
+    valVolume: doc.getElementById('valVolume'),
+    cueList: doc.getElementById('cueList'),
+    btnPosLeft: doc.getElementById('btnPosLeft'),
+    btnPosRight: doc.getElementById('btnPosRight'),
+    btnAlignLeft: doc.getElementById('btnAlignLeft'),
+    btnAlignRight: doc.getElementById('btnAlignRight'),
+    triggerRes: doc.getElementById('triggerRes'),
+    textRes: doc.getElementById('textRes'),
+    menuRes: doc.getElementById('menuRes'),
+    triggerFont: doc.getElementById('triggerFont'),
+    textFont: doc.getElementById('textFont'),
+    menuFont: doc.getElementById('menuFont'),
+    customResGrid: doc.getElementById('customResGrid'),
+    inputCustomW: doc.getElementById('inputCustomW'),
+    inputCustomH: doc.getElementById('inputCustomH'),
+    rangeBgOpacity: doc.getElementById('rangeBgOpacity'),
+    valBgOpacity: doc.getElementById('valBgOpacity'),
+    rangeBandWidth: doc.getElementById('rangeBandWidth'),
+    valBandWidth: doc.getElementById('valBandWidth'),
+    rangeFontSize: doc.getElementById('rangeFontSize'),
+    valFontSize: doc.getElementById('valFontSize'),
+    rangeLineGap: doc.getElementById('rangeLineGap'),
+    valLineGap: doc.getElementById('valLineGap'),
+    rangeFocusY: doc.getElementById('rangeFocusY'),
+    valFocusY: doc.getElementById('valFocusY'),
+    rangeMarginX: doc.getElementById('rangeMarginX'),
+    valMarginX: doc.getElementById('valMarginX'),
+    rangeScrollMs: doc.getElementById('rangeScrollMs'),
+    valScrollMs: doc.getElementById('valScrollMs'),
+    rangeLastDur: doc.getElementById('rangeLastDur'),
+    valLastDur: doc.getElementById('valLastDur'),
+    btnResetStyle: doc.getElementById('btnResetStyle'),
+    lrcInput: doc.getElementById('lrcInput'),
+    inputLrcFile: doc.getElementById('inputLrcFile'),
+    labelLrcFile: doc.querySelector('label[for="inputLrcFile"]'),
+    btnLoadSample: doc.getElementById('btnLoadSample'),
+    btnOpenHelpHeader: doc.getElementById('btnOpenHelpHeader'),
+    btnOpenHelpLyrics: doc.getElementById('btnOpenHelpLyrics'),
+    helpModalBackdrop: doc.getElementById('helpModalBackdrop'),
+    btnCloseHelp: doc.getElementById('btnCloseHelp'),
+    btnQuickExportVideo: doc.getElementById('btnQuickExportVideo'),
+    btnQuickExportSrt: doc.getElementById('btnQuickExportSrt'),
+    btnExportWebmAlpha: doc.getElementById('btnExportWebmAlpha'),
+    btnExportWebmBlack: doc.getElementById('btnExportWebmBlack'),
+    btnExportSrt: doc.getElementById('btnExportSrt'),
+    btnExportExo: doc.getElementById('btnExportExo'),
+    btnExportBgPng: doc.getElementById('btnExportBgPng'),
+    recordStatus: doc.getElementById('recordStatus'),
+    recordStatusText: doc.getElementById('recordStatusText'),
+    recordProgressFill: doc.getElementById('recordProgressFill'),
+    btnCancelRecord: doc.getElementById('btnCancelRecord'),
+    mobileSheetBackdrop: doc.getElementById('mobileSheetBackdrop'),
+    sheetTitle: doc.getElementById('sheetTitle'),
+    sheetList: doc.getElementById('sheetList'),
+    btnCloseSheet: doc.getElementById('btnCloseSheet'),
+    noticeBar: doc.getElementById('noticeBar')
+  };
+}
+
+export function createUiController({ el, getT, onSeekCue } = {}) {
+  let noticeTimer = null;
+  let exportLocked = false;
+
+  const t = (key, params) => getT()(key, params);
+
+  const lockableControls = [
+    el.bgModeGradient,
+    el.bgModeChecker,
+    el.inputBgImage,
+    el.btnClearBgImage,
+    el.inputAudio,
+    el.btnClearAudio,
+    el.btnPlayPause,
+    el.btnResetTime,
+    el.seekBar,
+    el.btnMute,
+    el.rangeVolume,
+    el.btnPosLeft,
+    el.btnPosRight,
+    el.btnAlignLeft,
+    el.btnAlignRight,
+    el.triggerRes,
+    el.triggerFont,
+    el.inputCustomW,
+    el.inputCustomH,
+    el.rangeBgOpacity,
+    el.rangeBandWidth,
+    el.rangeFontSize,
+    el.rangeLineGap,
+    el.rangeFocusY,
+    el.rangeMarginX,
+    el.rangeScrollMs,
+    el.rangeLastDur,
+    el.btnResetStyle,
+    el.lrcInput,
+    el.inputLrcFile,
+    el.btnLoadSample,
+    el.btnQuickExportVideo,
+    el.btnQuickExportSrt,
+    el.btnExportWebmAlpha,
+    el.btnExportWebmBlack,
+    el.btnExportSrt,
+    el.btnExportExo,
+    el.btnExportBgPng
+  ].filter(Boolean);
+
+  const lockableLabels = [
+    el.labelBgImage,
+    el.labelAudio,
+    el.labelLrcFile
+  ].filter(Boolean);
+
+  function showNotice(msg, { isError = false } = {}) {
+    el.noticeBar.textContent = msg;
+    el.noticeBar.classList.toggle('notice-bar--error', Boolean(isError));
+    el.noticeBar.setAttribute('role', isError ? 'alert' : 'status');
+    el.noticeBar.setAttribute('aria-live', isError ? 'assertive' : 'polite');
+    el.noticeBar.classList.add('is-visible');
+    if (noticeTimer) clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => {
+      el.noticeBar.classList.remove('is-visible');
+    }, isError ? 4200 : 2800);
+  }
+
+  function closeAllMenus() {
+    el.menuRes.hidden = true;
+    el.triggerRes.setAttribute('aria-expanded', 'false');
+    el.menuFont.hidden = true;
+    el.triggerFont.setAttribute('aria-expanded', 'false');
+    el.mobileSheetBackdrop.hidden = true;
+  }
+
+  function setExportLock(locked) {
+    exportLocked = Boolean(locked);
+    if (exportLocked) {
+      closeAllMenus();
+    }
+    for (const ctrl of lockableControls) {
+      ctrl.disabled = exportLocked;
+    }
+    for (const label of lockableLabels) {
+      if (exportLocked) {
+        label.setAttribute('aria-disabled', 'true');
+      } else {
+        label.removeAttribute('aria-disabled');
+      }
+    }
+    const cueButtons = el.cueList.querySelectorAll('.cue-item');
+    cueButtons.forEach((btn) => {
+      btn.disabled = exportLocked;
+    });
+  }
+
+  function syncLifecycleState(appState) {
+    const isWarn =
+      appState === APP_STATES.EXPORTING_OFFLINE ||
+      appState === APP_STATES.EXPORTING_REALTIME ||
+      appState === APP_STATES.CANCELLING;
+
+    if (appState === APP_STATES.PLAYING) {
+      el.specState.textContent = t('spec.statePlaying');
+    } else if (appState === APP_STATES.CANCELLING) {
+      el.specState.textContent = t('spec.stateCancelling');
+    } else if (appState === APP_STATES.EXPORTING_OFFLINE || appState === APP_STATES.EXPORTING_REALTIME) {
+      el.specState.textContent = t('spec.stateExporting');
+    } else {
+      el.specState.textContent = t('spec.stateIdle');
+    }
+
+    el.specState.classList.toggle('spec-cell--ok', !isWarn);
+    el.specState.classList.toggle('spec-cell--warn', isWarn);
+    el.btnCancelRecord.disabled = appState === APP_STATES.CANCELLING;
+  }
+
+  function syncSpecAndToggles(state) {
+    el.specResolution.textContent = `${state.width} × ${state.height}`;
+    const posLabel = state.position === 'left' ? t('style.posLeft') : t('style.posRight');
+    const alignLabel = state.textAlign === 'left' ? t('style.alignLeft') : t('style.alignRight');
+    el.specPlacement.textContent = t('spec.placement', { position: posLabel, align: alignLabel });
+
+    el.btnPosLeft.setAttribute('aria-pressed', String(state.position === 'left'));
+    el.btnPosRight.setAttribute('aria-pressed', String(state.position === 'right'));
+    el.btnAlignLeft.setAttribute('aria-pressed', String(state.textAlign === 'left'));
+    el.btnAlignRight.setAttribute('aria-pressed', String(state.textAlign === 'right'));
+
+    el.bgModeGradient.setAttribute('aria-pressed', String(state.bgMode === 'gradient'));
+    el.bgModeChecker.setAttribute('aria-pressed', String(state.bgMode === 'checker'));
+  }
+
+  function syncSliders(state) {
+    el.rangeBgOpacity.value = String(Math.round(state.bgOpacity * 100));
+    el.valBgOpacity.textContent = `${Math.round(state.bgOpacity * 100)}%`;
+
+    el.rangeBandWidth.value = String(state.bandWidthPct);
+    el.valBandWidth.textContent = `${state.bandWidthPct}%`;
+
+    el.rangeFontSize.value = String(state.fontSize);
+    el.valFontSize.textContent = `${state.fontSize}px`;
+
+    el.rangeLineGap.value = String(state.lineGap);
+    el.valLineGap.textContent = `${state.lineGap}px`;
+
+    el.rangeFocusY.value = String(state.focusYPct);
+    el.valFocusY.textContent = `${state.focusYPct}%`;
+
+    el.rangeMarginX.value = String(state.marginX);
+    el.valMarginX.textContent = `${state.marginX}px`;
+
+    el.rangeScrollMs.value = String(state.scrollMs);
+    el.valScrollMs.textContent = `${state.scrollMs}ms`;
+
+    el.rangeLastDur.value = String(state.lastDuration);
+    el.valLastDur.textContent = `${state.lastDuration.toFixed(1)}s`;
+
+    const resOpt = RESOLUTION_OPTIONS.find((o) => o.value === state.resolutionKey) || RESOLUTION_OPTIONS[0];
+    el.textRes.textContent = t(resOpt.labelKey);
+    el.customResGrid.hidden = state.resolutionKey !== 'custom';
+    el.inputCustomW.value = String(state.width);
+    el.inputCustomH.value = String(state.height);
+
+    const fontOpt = getFontOption(state.fontKey);
+    el.textFont.textContent = t(fontOpt.labelKey);
+  }
+
+  function syncPlayIcon(isPlaying) {
+    if (isPlaying) {
+      el.iconPlaySvg.innerHTML = '<path d="M8 5v14M16 5v14" />';
+      el.labelPlayPause.textContent = t('preview.pause');
+    } else {
+      el.iconPlaySvg.innerHTML = '<path d="M7 5l12 7-12 7V5z" />';
+      el.labelPlayPause.textContent = t('preview.play');
+    }
+  }
+
+  function syncAudioVolume(volume, isMuted) {
+    el.rangeVolume.value = String(Math.round(volume * 100));
+    el.valVolume.textContent = isMuted ? '0%' : `${Math.round(volume * 100)}%`;
+    el.btnMute.setAttribute('aria-pressed', String(isMuted));
+    el.labelMute.textContent = isMuted ? t('preview.muted') : t('preview.volume');
+    if (isMuted || volume === 0) {
+      el.iconVolumeSvg.innerHTML = '<path d="M4 10v4h4l5 4V6L8 10H4z" /><path d="M16 9l5 6M21 9l-5 6" />';
+    } else {
+      el.iconVolumeSvg.innerHTML = '<path d="M4 10v4h4l5 4V6L8 10H4z" /><path d="M16.5 8.5a5 5 0 0 1 0 7" /><path d="M19 6a8.5 8.5 0 0 1 0 12" />';
+    }
+  }
+
+  function updateCueHighlight(activeCueIndex, isPlaying) {
+    const items = el.cueList.querySelectorAll('[data-cue-index]');
+    items.forEach((item) => {
+      const idx = parseInt(item.dataset.cueIndex, 10);
+      const isCur = idx === activeCueIndex;
+      item.classList.toggle('is-active', isCur);
+      if (isCur && isPlaying) {
+        item.scrollIntoView({ block: 'nearest' });
+      }
+    });
+  }
+
+  function renderCueList(cues, activeCueIndex, isPlaying) {
+    el.specCueCount.textContent = t('spec.cueCount', { count: cues.length });
+    if (cues.length === 0) {
+      el.cueList.innerHTML = `<div style="padding: 16px; text-align: center; color: var(--ink-muted); font-size: 13px;">${escapeHtml(t('timeline.empty'))}</div>`;
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    cues.forEach((c, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cue-item';
+      btn.disabled = exportLocked;
+      btn.dataset.cueIndex = String(idx);
+      btn.innerHTML = `<span class="cue-time mono">${formatTimeShort(c.start)}</span><span class="cue-text">${escapeHtml(c.text)}</span>`;
+      btn.addEventListener('click', () => {
+        if (!exportLocked && typeof onSeekCue === 'function') {
+          onSeekCue(c.start + 0.02);
+        }
+      });
+      frag.appendChild(btn);
+    });
+    el.cueList.innerHTML = '';
+    el.cueList.appendChild(frag);
+    updateCueHighlight(activeCueIndex, isPlaying);
+  }
+
+  function isCompactViewport() {
+    return window.matchMedia('(max-width: 640px), (pointer: coarse)').matches;
+  }
+
+  function openSelectMenu(kind, currentVal, onPick) {
+    if (exportLocked) return;
+    const isRes = kind === 'resolution';
+    const options = isRes ? RESOLUTION_OPTIONS : FONT_OPTIONS;
+    const titleHtml = isRes ? t('style.resolutionLabelHtml') : t('style.fontLabelHtml');
+
+    if (isCompactViewport()) {
+      closeAllMenus();
+      el.sheetTitle.innerHTML = titleHtml;
+      el.sheetList.innerHTML = '';
+      options.forEach((opt) => {
+        const li = document.createElement('li');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'custom-select-option';
+        btn.setAttribute('role', 'option');
+        btn.setAttribute('aria-selected', String(opt.value === currentVal));
+        btn.textContent = t(opt.labelKey);
+        btn.addEventListener('click', () => {
+          closeAllMenus();
+          onPick(opt.value);
+        });
+        li.appendChild(btn);
+        el.sheetList.appendChild(li);
+      });
+      el.mobileSheetBackdrop.hidden = false;
+      return;
+    }
+
+    const menu = isRes ? el.menuRes : el.menuFont;
+    const trigger = isRes ? el.triggerRes : el.triggerFont;
+    const wasOpen = !menu.hidden;
+    closeAllMenus();
+    if (wasOpen) return;
+
+    menu.innerHTML = '';
+    options.forEach((opt) => {
+      const li = document.createElement('li');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'custom-select-option';
+      btn.setAttribute('role', 'option');
+      btn.setAttribute('aria-selected', String(opt.value === currentVal));
+      btn.textContent = t(opt.labelKey);
+      btn.addEventListener('click', () => {
+        closeAllMenus();
+        onPick(opt.value);
+      });
+      li.appendChild(btn);
+      menu.appendChild(li);
+    });
+    menu.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+  }
+
+  function openHelpModal() {
+    closeAllMenus();
+    el.helpModalBackdrop.hidden = false;
+    el.btnCloseHelp.focus();
+  }
+
+  function closeHelpModal() {
+    el.helpModalBackdrop.hidden = true;
+  }
+
+  function setupTocObserver(doc = document) {
+    const headings = doc.querySelectorAll('h2[id], h3[id]');
+    const desktopLinks = doc.querySelectorAll('#desktopTocList .toc-link');
+    if ('IntersectionObserver' in window && headings.length > 0) {
+      const observer = new IntersectionObserver((entries) => {
+        const visible = entries.find((e) => e.isIntersecting);
+        if (!visible) return;
+        const id = visible.target.id;
+        desktopLinks.forEach((link) => {
+          if (link.getAttribute('href') === `#${id}`) {
+            link.setAttribute('aria-current', 'location');
+          } else {
+            link.removeAttribute('aria-current');
+          }
+        });
+      }, { rootMargin: '-12% 0px -70% 0px', threshold: 0.1 });
+      headings.forEach((h) => observer.observe(h));
+    }
+
+    doc.querySelectorAll('#mobileTocList a').forEach((a) => {
+      a.addEventListener('click', () => {
+        const det = a.closest('details');
+        if (det) det.open = false;
+      });
+    });
+  }
+
+  return {
+    showNotice,
+    setExportLock,
+    syncLifecycleState,
+    syncSpecAndToggles,
+    syncSliders,
+    syncPlayIcon,
+    syncAudioVolume,
+    renderCueList,
+    updateCueHighlight,
+    closeAllMenus,
+    openSelectMenu,
+    openHelpModal,
+    closeHelpModal,
+    setupTocObserver
+  };
+}
