@@ -18,9 +18,10 @@
 | `src/state-machine.js` | 再生/書き出しライフサイクル FSM（`IDLE` / `PLAYING` / `EXPORTING_OFFLINE` / `EXPORTING_REALTIME` / `CANCELLING`） |
 | `src/media-source.js` | 再生ソース共通インターフェース（無音クロックおよび `<audio>` 要素ラップ・`ObjectURL` 管理） |
 | `src/lrc-parser.js` | LRC バイト列の UTF-8 / Shift_JIS 自動判別デコード、2 パス解析（同時刻結合・空行間奏対応）、および表示・SRT 時刻フォーマット |
-| `src/layout-engine.js` | スタイル/書体/解像度定数、BudouX/`Intl.Segmenter` 文節折り返し、Canvas/EXO 共通座標計算、間奏対応タイミング計算、書き出し用スナップショット固定 |
-| `src/canvas-renderer.js` | Canvas 2D 背景・端フェード黒帯・縦スクロール歌詞カード描画（間奏ハイライト減衰対応） |
-| `src/video-exporter.js` | WebCodecs（mediabunny）オフライン書き出しおよび `MediaRecorder` リアルタイムフォールバック |
+| `src/layout-engine.js` | スタイル/書体/解像度定数、BudouX/`Intl.Segmenter` 文節折り返し（上限付きキャッシュ・ブロック折り返しキャッシュ）、Canvas/EXO 共通座標計算、間奏対応タイミング計算、書き出し用スナップショット固定 |
+| `src/canvas-renderer.js` | Canvas 2D 背景・オフスクリーンキャッシュ付き端フェード黒帯・2状態スプライトキャッシュによる縦スクロール歌詞カード描画（間奏ハイライト減衰対応） |
+| `src/video-exporter.js` | CFR 30fps 静止スキップ計画、`Web Worker + OffscreenCanvas` 優先起動、メインスレッド WebCodecs / `MediaRecorder` 段階フォールバック、および工程別プロファイリング計測ログ |
+| `src/export-worker.js` | `OffscreenCanvas` と WebCodecs / MediaBunny（`EncodedVideoPacketSource`）を用い、動的フレームのみエンコード＋静止フレームへの VP9 `show_existing_frame`（1 バイト）直接注入＋GPU アルファ抽出で裏スレッド CFR 30fps WebM を生成・ゼロコピー返却する専用モジュール Worker（非対応時は `CanvasSource` へフォールバック） |
 | `src/subtitle-exporter.js` | 文節折り返し反映 SRT・AviUtl EXO バイナリ（サロゲートペア保護）・黒帯 PNG 生成およびダウンロード補助 |
 | `src/ui-controller.js` | DOM 参照収集・表示同期・通常/エラー通知・書き出し中 UI 一括ロック・モーダル/目次制御 |
 | `locales/en.json` | 翻訳辞書の Single Source of Truth（SSoT）兼フォールバック辞書 |
@@ -61,9 +62,10 @@ node --test tests
 - `tests/logger.test.mjs`: 構造化ロガーの `ENTER`/`SUCCESS`/`FAILURE`/`WARN` フォーマットおよびエラー詳細抽出
 - `tests/media-source.test.mjs`: 無音クロック再生ソースの進行・シーク・終了判定、および `createRenderSnapshot` のディープコピー独立性
 - `tests/lrc-parser.test.mjs`: 末尾 `[offset]` の全行適用・同時刻複数行の `\n` 結合・空行による間奏区切り・UTF-8 / Shift_JIS（CP932）自動判別デコード
-- `tests/layout-engine.test.mjs`: `computeTextPlacement` による Canvas / AviUtl EXO 座標の 4 パターン一致、`getCueTiming` の間奏ハイライト減衰とアンカー保持、`wrapTextLines` の文節折り返し
+- `tests/layout-engine.test.mjs`: `computeTextPlacement` による Canvas / AviUtl EXO 座標の 4 パターン一致、`getCueTiming` の間奏ハイライト減衰とアンカー保持、`wrapTextLines` の文節折り返し、`buildLayoutBlocks` のキャッシュおよび `phraseCache` 上限管理
 - `tests/subtitle-exporter.test.mjs`: 折り返し改行と間奏時刻の SRT / EXO 反映、EXO 座標一致、`encodeAviUtlTextHex` のサロゲートペア境界保護
-- `tests/canvas-renderer.test.mjs`: 間奏中のアクティブ行 `-1` 返却、ハイライト減衰、スクロール位置維持、および透過確認モードの 2×2 `CanvasPattern` キャッシュ描画
+- `tests/canvas-renderer.test.mjs`: 間奏中のアクティブ行 `-1` 返却、ハイライト減衰、スクロール位置維持、透過確認モードの 2×2 `CanvasPattern` キャッシュ描画、および黒帯・2状態歌詞スプライトのオフスクリーンキャッシュ再利用
+- `tests/video-exporter.test.mjs`: CFR 30fps 静止スキップ計画（終了フェードアウト含む）、エンコーダ設定解決（`latencyMode: 'realtime'`・非透過時 `no-preference`）、Worker 優先起動・メインスレッドフォールバック、プロファイリング計測ログ、およびキャンセル時の `IDLE` 復帰
 - `tests/ui-controller.test.mjs`: ヘルプモーダル開閉時のフォーカストラップ（単一/複数要素の `Tab`・`Shift+Tab` 循環）、背面 `.page-shell` の `inert` 切替、元トリガーへのフォーカス復帰、および閉状態・重複オープン時の保護
 
 ## 外部依存とブラウザ API
@@ -71,4 +73,4 @@ node --test tests
 実行時に以下のライブラリを CDN（jsDelivr）から動的 `import` します。詳細なバージョン・ライセンス・著作権表記は [NOTICE.md](./NOTICE.md) を参照してください。
 
 - **budoux (`0.10.5`)**: 日本語歌詞の文節分割に使用。読み込み不可時はブラウザ標準の `Intl.Segmenter` へフォールバックします。
-- **mediabunny (`1.66.5`)**: `VideoEncoder`（WebCodecs）を用いたオフライン WebM 動画生成に使用。非対応環境では `MediaRecorder` による実時間録画へフォールバックします。
+- **mediabunny (`1.66.5`)**: `OffscreenCanvas` + Web Worker（`src/export-worker.js`）および `VideoEncoder`（WebCodecs）を用いた CFR 30fps オフライン WebM 動画生成に使用。Worker / `OffscreenCanvas` 非対応時はメインスレッド WebCodecs へ、WebCodecs 非対応時は `MediaRecorder` による実時間録画へ段階フォールバックします。書き出し完了時には使用エンジン・再描画/再利用フレーム数・描画/エンコード所要時間がコンソールへ出力されます。

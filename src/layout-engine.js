@@ -53,11 +53,36 @@ export function getFontOption(fontKey) {
   return FONT_OPTIONS.find((f) => f.value === fontKey) || FONT_OPTIONS[0];
 }
 
+export const PHRASE_CACHE_LIMIT = 2000;
+export const LAYOUT_CACHE_LIMIT = 64;
+
 let budouxParser = null;
 const phraseCache = new Map();
+const layoutBlocksCache = new Map();
 const jaSegmenter = (typeof Intl !== 'undefined' && Intl.Segmenter)
   ? new Intl.Segmenter('ja', { granularity: 'word' })
   : null;
+
+function setBoundedCacheEntry(cache, key, value, limit) {
+  if (cache.has(key)) {
+    cache.delete(key);
+  } else if (cache.size >= limit) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey !== undefined) {
+      cache.delete(oldestKey);
+    }
+  }
+  cache.set(key, value);
+}
+
+export function clearLayoutCaches() {
+  phraseCache.clear();
+  layoutBlocksCache.clear();
+}
+
+export function getPhraseCacheSize() {
+  return phraseCache.size;
+}
 
 export async function initBudouX({ onLoaded, logger = defaultLogger } = {}) {
   logger.enter('initBudouX', { url: BUDOUX_URL });
@@ -65,7 +90,7 @@ export async function initBudouX({ onLoaded, logger = defaultLogger } = {}) {
     const mod = await import(BUDOUX_URL);
     if (mod && typeof mod.loadDefaultJapaneseParser === 'function') {
       budouxParser = mod.loadDefaultJapaneseParser();
-      phraseCache.clear();
+      clearLayoutCaches();
       logger.success('initBudouX');
       if (typeof onLoaded === 'function') {
         onLoaded();
@@ -83,7 +108,12 @@ export async function initBudouX({ onLoaded, logger = defaultLogger } = {}) {
 }
 
 export function segmentPhrases(text) {
-  if (phraseCache.has(text)) return phraseCache.get(text);
+  if (phraseCache.has(text)) {
+    const cached = phraseCache.get(text);
+    phraseCache.delete(text);
+    phraseCache.set(text, cached);
+    return cached;
+  }
   let chunks;
   if (budouxParser) {
     chunks = budouxParser.parse(text);
@@ -100,7 +130,7 @@ export function segmentPhrases(text) {
   } else {
     chunks = [...text];
   }
-  phraseCache.set(text, chunks);
+  setBoundedCacheEntry(phraseCache, text, chunks, PHRASE_CACHE_LIMIT);
   return chunks;
 }
 
@@ -137,6 +167,50 @@ export function wrapTextLines(targetCtx, text, maxWidth) {
     if (cur) out.push(cur);
   }
   return out;
+}
+
+export function buildLayoutBlocks(targetCtx, renderConfig, placement) {
+  const cues = renderConfig.cues;
+  if (!cues || cues.length === 0) return [];
+
+  const fontCfg = getFontOption(renderConfig.fontKey);
+  const baseSize = renderConfig.fontSize;
+  const activeScale = 1.12;
+  const lineHeight = baseSize * 1.38;
+  const maxTextW = placement.maxTextW;
+  const lineGap = renderConfig.lineGap;
+
+  let cueKey = '';
+  for (let i = 0; i < cues.length; i++) {
+    cueKey += (i === 0 ? '' : '\u001f') + cues[i].text;
+  }
+  const cacheKey = `${budouxParser ? 1 : 0}|${fontCfg.value}|${baseSize}|${lineGap}|${maxTextW}|${cueKey}`;
+
+  if (layoutBlocksCache.has(cacheKey)) {
+    const cached = layoutBlocksCache.get(cacheKey);
+    layoutBlocksCache.delete(cacheKey);
+    layoutBlocksCache.set(cacheKey, cached);
+    return cached;
+  }
+
+  targetCtx.font = `700 ${Math.round(baseSize * activeScale)}px ${fontCfg.css}`;
+  const blocks = [];
+  let cursorY = 0;
+  for (let i = 0; i < cues.length; i++) {
+    const lines = Object.freeze(wrapTextLines(targetCtx, cues[i].text, maxTextW));
+    const blockH = lines.length * lineHeight;
+    blocks.push(Object.freeze({
+      index: i,
+      lines,
+      topY: cursorY,
+      centerY: cursorY + blockH / 2,
+      height: blockH
+    }));
+    cursorY += blockH + lineGap;
+  }
+  const frozenBlocks = Object.freeze(blocks);
+  setBoundedCacheEntry(layoutBlocksCache, cacheKey, frozenBlocks, LAYOUT_CACHE_LIMIT);
+  return frozenBlocks;
 }
 
 export function easeOutCubic(x) {

@@ -1,8 +1,9 @@
 import { renderLyricCardToContext } from './canvas-renderer.js';
+import { buildLayoutBlocks, computeTextPlacement } from './layout-engine.js';
 import { APP_STATES } from './state-machine.js';
 import { createLogger } from './logger.js';
 
-const MEDIABUNNY_URL = 'https://cdn.jsdelivr.net/npm/mediabunny@1.66.5/dist/modules/src/index.js';
+export const MEDIABUNNY_URL = 'https://cdn.jsdelivr.net/npm/mediabunny@1.66.5/dist/bundles/mediabunny.min.mjs';
 const defaultLogger = createLogger('video-exporter');
 
 let mediabunnyPromise = null;
@@ -19,41 +20,308 @@ function loadMediabunny(logger) {
   return mediabunnyPromise;
 }
 
-export function buildExportFramePlan(cues, scrollMs, totalDur) {
-  const fps = 30;
-  const step = 1 / fps;
+export function buildExportFramePlan(cues, scrollMs, totalDur, fps = 30) {
+  const safeFps = Number.isFinite(fps) && fps > 0 ? fps : 30;
+  const step = 1 / safeFps;
   const scrollSec = Math.max(0.05, scrollMs / 1000);
-  const holdChunk = 0.5;
+  const safeDur = Math.max(0, Number.isFinite(totalDur) ? totalDur : 0);
+  if (safeDur <= 0) return [];
+
+  const totalFrames = Math.max(1, Math.ceil((safeDur - 1e-6) * safeFps));
+  const safeCues = Array.isArray(cues) ? cues : [];
+
+  const isDynamicAt = (t) => {
+    for (let i = 0; i < safeCues.length; i++) {
+      const c = safeCues[i];
+      if (t >= c.start - 0.0005 && t < c.start + scrollSec + step) {
+        return true;
+      }
+      if (Number.isFinite(c.end) && t >= c.end - 0.0005 && t < c.end + scrollSec + step) {
+        return true;
+      }
+    }
+    return false;
+  };
 
   const plan = [];
-  let t = 0;
-  while (t < totalDur - 0.001) {
-    let inTransition = false;
-    let nextTransitionStart = totalDur;
-    for (let i = 0; i < cues.length; i++) {
-      const cStart = cues[i].start;
-      const cEndAnim = cStart + scrollSec + step;
-      if (t >= cStart - 0.0005 && t < cEndAnim) {
-        inTransition = true;
-        break;
-      }
-      if (cStart > t && cStart < nextTransitionStart) {
-        nextTransitionStart = cStart;
-      }
-    }
-
-    let dur;
-    if (inTransition) {
-      dur = Math.min(step, totalDur - t);
-    } else {
-      const distToNext = nextTransitionStart - t;
-      dur = Math.min(holdChunk, distToNext, totalDur - t);
-    }
-    dur = Math.max(0.01, dur);
-    plan.push({ time: t, duration: dur });
-    t += dur;
+  let prevWasDynamic = false;
+  for (let i = 0; i < totalFrames; i++) {
+    const time = i * step;
+    const remaining = safeDur - time;
+    if (remaining <= 1e-6) break;
+    const duration = Math.min(step, remaining);
+    const dynamic = isDynamicAt(time);
+    const needsRedraw = i === 0 || dynamic || prevWasDynamic;
+    plan.push({ time, duration, needsRedraw });
+    prevWasDynamic = dynamic;
   }
   return plan;
+}
+
+export function resolveExportEncoderOptions(mb, { isTransparent, codec = 'vp9' }) {
+  const quality = (mb && mb.QUALITY_MEDIUM) ? mb.QUALITY_MEDIUM : (mb ? mb.QUALITY_HIGH : undefined);
+  const options = {
+    codec,
+    quality,
+    alpha: isTransparent ? 'keep' : 'discard',
+    keyFrameInterval: 2,
+    latencyMode: 'realtime'
+  };
+  if (!isTransparent) {
+    options.hardwareAcceleration = 'no-preference';
+  }
+  return options;
+}
+
+export async function startOfflineOutputWithFallback(mb, canvas, baseOptions, logger) {
+  const attempts = [baseOptions];
+  if (baseOptions.hardwareAcceleration) {
+    const withoutHw = { ...baseOptions };
+    delete withoutHw.hardwareAcceleration;
+    attempts.push(withoutHw);
+  }
+  if (baseOptions.latencyMode) {
+    const minimal = { ...baseOptions };
+    delete minimal.hardwareAcceleration;
+    delete minimal.latencyMode;
+    attempts.push(minimal);
+  }
+
+  let lastErr = null;
+  for (let i = 0; i < attempts.length; i++) {
+    const opts = attempts[i];
+    const target = new mb.BufferTarget();
+    const output = new mb.Output({
+      format: new mb.WebMOutputFormat(),
+      target
+    });
+    let source = null;
+    try {
+      source = new mb.CanvasSource(canvas, opts);
+      output.addVideoTrack(source);
+      await output.start();
+      if (i > 0 && logger && typeof logger.warn === 'function') {
+        logger.warn('Offline encoder fell back to reduced options after start failure', { usedOptions: opts });
+      }
+      return { target, output, source, usedOptions: opts };
+    } catch (err) {
+      lastErr = err;
+      if (source && typeof source.close === 'function') {
+        try {
+          source.close();
+        } catch (_ignore) {
+          // Ignore close errors on failed start
+        }
+      }
+    }
+  }
+  throw lastErr || new Error('Failed to start offline WebM output');
+}
+
+function buildMetricsSummary({
+  engine,
+  bgType,
+  usedOptions,
+  totalFrames,
+  renderedFrames,
+  reusedFrames,
+  renderMs,
+  encodeMs,
+  finalizeMs,
+  totalMs,
+  byteLength
+}) {
+  return {
+    engine,
+    bgType,
+    codec: usedOptions ? usedOptions.codec : null,
+    latencyMode: usedOptions ? (usedOptions.latencyMode || 'default') : null,
+    hardwareAcceleration: usedOptions ? (usedOptions.hardwareAcceleration || 'default') : null,
+    totalFrames,
+    renderedFrames,
+    reusedFrames,
+    renderMs: Number(renderMs.toFixed(2)),
+    avgRenderMs: renderedFrames > 0 ? Number((renderMs / renderedFrames).toFixed(3)) : 0,
+    encodeMs: Number(encodeMs.toFixed(2)),
+    avgEncodeMs: totalFrames > 0 ? Number((encodeMs / totalFrames).toFixed(3)) : 0,
+    finalizeMs: Number(finalizeMs.toFixed(2)),
+    totalMs: Number(totalMs.toFixed(2)),
+    byteLength: byteLength || 0
+  };
+}
+
+function precomputeBlocksForSnapshot(octx, snapshot) {
+  if (!octx || !snapshot || !Array.isArray(snapshot.cues) || snapshot.cues.length === 0) {
+    return [];
+  }
+  const placement = computeTextPlacement({
+    width: snapshot.width,
+    height: snapshot.height,
+    bandWidthPct: snapshot.bandWidthPct,
+    position: snapshot.position,
+    textAlign: snapshot.textAlign,
+    marginX: snapshot.marginX,
+    focusYPct: snapshot.focusYPct
+  });
+  const blocks = buildLayoutBlocks(octx, snapshot, placement);
+  return blocks.map((b) => ({
+    index: b.index,
+    lines: [...b.lines],
+    topY: b.topY,
+    centerY: b.centerY,
+    height: b.height
+  }));
+}
+
+function runWorkerExport({
+  workerFactory,
+  snapshotWithBlocks,
+  bgType,
+  fsm,
+  onProgress,
+  onCancelReady,
+  onComplete,
+  onCanceled,
+  logger
+}) {
+  return new Promise((resolve) => {
+    let worker;
+    try {
+      worker = typeof workerFactory === 'function'
+        ? workerFactory()
+        : new Worker(new URL('./export-worker.js', import.meta.url), { type: 'module' });
+    } catch (err) {
+      logger.warn('Failed to spawn export worker; falling back to main-thread WebCodecs', {
+        reason: err instanceof Error ? err.message : String(err)
+      });
+      resolve('fallback');
+      return;
+    }
+
+    let settled = false;
+    let aborted = false;
+
+    const cleanup = () => {
+      onCancelReady(null);
+      try {
+        worker.terminate();
+      } catch (_ignore) {
+        // Ignore termination errors
+      }
+    };
+
+    const finish = (outcome) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(outcome);
+    };
+
+    onCancelReady(() => {
+      if (aborted || settled) return;
+      aborted = true;
+      if (fsm.canTransition(APP_STATES.CANCELLING)) {
+        fsm.transition(APP_STATES.CANCELLING, 'user canceled worker export');
+      }
+      try {
+        worker.postMessage({ type: 'cancel' });
+      } catch (_ignore) {
+        fsm.resetToIdle('worker export canceled (postMessage failed)');
+        onCanceled();
+        finish('done');
+      }
+    });
+
+    logger.enter('exportVideoWorker', {
+      bgType,
+      width: snapshotWithBlocks.width,
+      height: snapshotWithBlocks.height,
+      totalDuration: snapshotWithBlocks.totalDuration
+    });
+
+    worker.onmessage = (ev) => {
+      const msg = ev && ev.data ? ev.data : null;
+      if (!msg) return;
+
+      if (msg.type === 'progress') {
+        if (!aborted) {
+          onProgress({
+            mode: 'offline',
+            pct: msg.pct,
+            current: msg.current,
+            total: msg.total
+          });
+        }
+        return;
+      }
+
+      if (msg.type === 'complete') {
+        if (aborted) {
+          fsm.resetToIdle('worker export canceled after complete');
+          logger.info('Worker export canceled after complete', msg.metrics || {});
+          onCanceled();
+          finish('done');
+          return;
+        }
+        const buffer = msg.buffer;
+        if (buffer && buffer.byteLength > 0) {
+          const blob = new Blob([buffer], { type: 'video/webm' });
+          fsm.resetToIdle('worker export completed');
+          logger.success('exportVideoWorker', {
+            filename: msg.filename,
+            ...(msg.metrics || {})
+          });
+          onComplete({ blob, filename: msg.filename, metrics: msg.metrics });
+          finish('done');
+          return;
+        }
+        logger.warn('Worker export produced empty buffer; falling back to main-thread WebCodecs');
+        finish('fallback');
+        return;
+      }
+
+      if (msg.type === 'canceled') {
+        fsm.resetToIdle('worker export canceled');
+        logger.info('Worker export canceled by user', msg.metrics || {});
+        onCanceled();
+        finish('done');
+        return;
+      }
+
+      if (msg.type === 'error') {
+        if (aborted) {
+          fsm.resetToIdle('worker export canceled during error');
+          onCanceled();
+          finish('done');
+          return;
+        }
+        logger.warn('Worker export reported error; falling back to main-thread WebCodecs', {
+          reason: msg.reason
+        });
+        finish('fallback');
+      }
+    };
+
+    worker.onerror = (err) => {
+      if (aborted) {
+        fsm.resetToIdle('worker export canceled during worker error');
+        onCanceled();
+        finish('done');
+        return;
+      }
+      logger.warn('Export worker threw runtime error; falling back to main-thread WebCodecs', {
+        reason: err && err.message ? err.message : String(err)
+      });
+      finish('fallback');
+    };
+
+    worker.postMessage({
+      type: 'start',
+      snapshot: snapshotWithBlocks,
+      bgType,
+      mediabunnyUrl: MEDIABUNNY_URL
+    });
+  });
 }
 
 async function runOfflineExport({
@@ -79,8 +347,15 @@ async function runOfflineExport({
   });
 
   const isTransparent = bgType === 'transparent';
-  const framePlan = buildExportFramePlan(snapshot.cues, snapshot.scrollMs, snapshot.totalDuration);
+  const framePlan = buildExportFramePlan(snapshot.cues, snapshot.scrollMs, snapshot.totalDuration, 30);
+  const totalStart = performance.now();
+  let renderMs = 0;
+  let encodeMs = 0;
+  let renderedFrames = 0;
+  let reusedFrames = 0;
+
   logger.enter('exportVideoOffline', {
+    engine: 'webcodecs-main',
     bgType,
     width: snapshot.width,
     height: snapshot.height,
@@ -89,21 +364,13 @@ async function runOfflineExport({
   });
 
   let source = null;
+  let usedOptions = null;
   try {
-    const target = new mb.BufferTarget();
-    const output = new mb.Output({
-      format: new mb.WebMOutputFormat(),
-      target
-    });
-
-    source = new mb.CanvasSource(offCanvas, {
-      codec: 'vp9',
-      quality: mb.QUALITY_HIGH,
-      alpha: isTransparent ? 'keep' : 'discard',
-      keyFrameInterval: 2
-    });
-    output.addVideoTrack(source);
-    await output.start();
+    const encoderOpts = resolveExportEncoderOptions(mb, { isTransparent });
+    const started = await startOfflineOutputWithFallback(mb, offCanvas, encoderOpts, logger);
+    const { target, output } = started;
+    source = started.source;
+    usedOptions = started.usedOptions;
 
     for (let i = 0; i < framePlan.length; i++) {
       if (aborted) {
@@ -116,16 +383,26 @@ async function runOfflineExport({
         }
         onCancelReady(null);
         fsm.resetToIdle('offline export canceled');
-        logger.info('Offline export canceled by user', { frameIndex: i });
+        logger.info('Offline export canceled by user', { frameIndex: i, engine: 'webcodecs-main' });
         onCanceled();
         return 'done';
       }
 
       const item = framePlan[i];
-      renderLyricCardToContext(octx, snapshot.width, snapshot.height, item.time, bgType, snapshot);
-      await source.add(item.time, item.duration);
+      if (item.needsRedraw) {
+        const rStart = performance.now();
+        renderLyricCardToContext(octx, snapshot.width, snapshot.height, item.time, bgType, snapshot);
+        renderMs += performance.now() - rStart;
+        renderedFrames++;
+      } else {
+        reusedFrames++;
+      }
 
-      if (i % 4 === 0 || i === framePlan.length - 1) {
+      const eStart = performance.now();
+      await source.add(item.time, item.duration);
+      encodeMs += performance.now() - eStart;
+
+      if (i % 10 === 0 || i === framePlan.length - 1) {
         const pct = ((i + 1) / framePlan.length) * 100;
         onProgress({
           mode: 'offline',
@@ -137,13 +414,16 @@ async function runOfflineExport({
       }
     }
 
+    const finStart = performance.now();
     source.close();
     await output.finalize();
+    const finalizeMs = performance.now() - finStart;
+    const totalMs = performance.now() - totalStart;
 
     if (aborted) {
       onCancelReady(null);
       fsm.resetToIdle('offline export canceled after finalize');
-      logger.info('Offline export canceled after finalize');
+      logger.info('Offline export canceled after finalize', { engine: 'webcodecs-main' });
       onCanceled();
       return 'done';
     }
@@ -153,10 +433,23 @@ async function runOfflineExport({
       const blob = new Blob([buffer], { type: 'video/webm' });
       const suffix = isTransparent ? 'alpha' : 'black';
       const filename = `${snapshot.title}_${suffix}.webm`;
+      const metrics = buildMetricsSummary({
+        engine: 'webcodecs-main',
+        bgType,
+        usedOptions,
+        totalFrames: framePlan.length,
+        renderedFrames,
+        reusedFrames,
+        renderMs,
+        encodeMs,
+        finalizeMs,
+        totalMs,
+        byteLength: buffer.byteLength
+      });
       onCancelReady(null);
       fsm.resetToIdle('offline export completed');
-      logger.success('exportVideoOffline', { filename, byteLength: buffer.byteLength });
-      onComplete({ blob, filename });
+      logger.success('exportVideoOffline', { filename, ...metrics });
+      onComplete({ blob, filename, metrics });
       return 'done';
     }
 
@@ -172,7 +465,7 @@ async function runOfflineExport({
       onCanceled();
       return 'done';
     }
-    logger.failure('exportVideoOffline', err, { bgType });
+    logger.failure('exportVideoOffline', err, { bgType, engine: 'webcodecs-main' });
     return 'fallback';
   }
 }
@@ -191,6 +484,7 @@ function runRealtimeFallback({
   logger
 }) {
   logger.enter('exportVideoRealtimeFallback', {
+    engine: 'mediarecorder-realtime',
     bgType,
     width: snapshot.width,
     height: snapshot.height,
@@ -227,6 +521,8 @@ function runRealtimeFallback({
   let aborted = false;
   let failed = false;
   let recRafId = null;
+  let renderedFrames = 0;
+  let renderMs = 0;
   const startWall = performance.now();
   const totalDur = snapshot.totalDuration;
 
@@ -254,8 +550,19 @@ function runRealtimeFallback({
       const blob = new Blob(chunks, { type: mimeType || 'video/webm' });
       const suffix = bgType === 'transparent' ? 'alpha' : 'black';
       const filename = `${snapshot.title}_${suffix}.webm`;
-      logger.success('exportVideoRealtimeFallback', { filename, size: blob.size, mimeType });
-      onComplete({ blob, filename });
+      const totalMs = performance.now() - startWall;
+      const metrics = {
+        engine: 'mediarecorder-realtime',
+        bgType,
+        mimeType: mimeType || 'video/webm',
+        renderedFrames,
+        renderMs: Number(renderMs.toFixed(2)),
+        avgRenderMs: renderedFrames > 0 ? Number((renderMs / renderedFrames).toFixed(3)) : 0,
+        totalMs: Number(totalMs.toFixed(2)),
+        byteLength: blob.size
+      };
+      logger.success('exportVideoRealtimeFallback', { filename, ...metrics });
+      onComplete({ blob, filename, metrics });
     } else if (aborted) {
       logger.info('Realtime export canceled by user');
       onCanceled();
@@ -281,14 +588,20 @@ function runRealtimeFallback({
     }
   });
 
+  const firstStart = performance.now();
   renderLyricCardToContext(octx, snapshot.width, snapshot.height, 0, bgType, snapshot);
+  renderMs += performance.now() - firstStart;
+  renderedFrames++;
   recorder.start(250);
 
   const step = (now) => {
     if (aborted || failed) return;
     const elapsed = (now - startWall) / 1000;
     const clamped = Math.min(elapsed, totalDur);
+    const rStart = performance.now();
     renderLyricCardToContext(octx, snapshot.width, snapshot.height, clamped, bgType, snapshot);
+    renderMs += performance.now() - rStart;
+    renderedFrames++;
 
     const pct = totalDur > 0 ? Math.min(100, (clamped / totalDur) * 100) : 100;
     onProgress({
@@ -316,12 +629,22 @@ export async function exportVideo({
   onComplete,
   onCanceled,
   onError,
-  logger = defaultLogger
+  logger = defaultLogger,
+  workerFactory,
+  mediabunnyLoader,
+  canvasFactory
 }) {
-  const offCanvas = document.createElement('canvas');
-  offCanvas.width = snapshot.width;
-  offCanvas.height = snapshot.height;
-  const octx = offCanvas.getContext('2d');
+  const createCanvas = typeof canvasFactory === 'function'
+    ? canvasFactory
+    : (w, h) => {
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        return c;
+      };
+
+  const offCanvas = createCanvas(snapshot.width, snapshot.height);
+  const octx = offCanvas.getContext('2d', { alpha: bgType === 'transparent' });
   if (!octx) {
     const err = new Error('2D canvas context unavailable for video export');
     fsm.resetToIdle('canvas context unavailable');
@@ -330,15 +653,42 @@ export async function exportVideo({
     return;
   }
 
+  const precomputedBlocks = precomputeBlocksForSnapshot(octx, snapshot);
+  const snapshotWithBlocks = {
+    ...snapshot,
+    precomputedBlocks
+  };
+
   if (typeof VideoEncoder !== 'undefined') {
     fsm.transition(APP_STATES.EXPORTING_OFFLINE, `start offline export (${bgType})`);
-    const mb = await loadMediabunny(logger);
+
+    const canUseWorker = typeof OffscreenCanvas === 'function' && (
+      typeof workerFactory === 'function' || typeof Worker === 'function'
+    );
+    if (canUseWorker) {
+      const workerOutcome = await runWorkerExport({
+        workerFactory,
+        snapshotWithBlocks,
+        bgType,
+        fsm,
+        onProgress,
+        onCancelReady,
+        onComplete,
+        onCanceled,
+        logger
+      });
+      if (workerOutcome !== 'fallback') return;
+    }
+
+    const mb = typeof mediabunnyLoader === 'function'
+      ? await mediabunnyLoader()
+      : await loadMediabunny(logger);
     if (mb && mb.Output && mb.BufferTarget && mb.WebMOutputFormat && mb.CanvasSource) {
       const outcome = await runOfflineExport({
         mb,
         offCanvas,
         octx,
-        snapshot,
+        snapshot: snapshotWithBlocks,
         bgType,
         fsm,
         onProgress,
@@ -349,6 +699,7 @@ export async function exportVideo({
       });
       if (outcome !== 'fallback') return;
     }
+
     if (fsm.canTransition(APP_STATES.EXPORTING_REALTIME)) {
       fsm.transition(APP_STATES.EXPORTING_REALTIME, 'fallback to realtime export');
     }
@@ -359,7 +710,7 @@ export async function exportVideo({
   runRealtimeFallback({
     offCanvas,
     octx,
-    snapshot,
+    snapshot: snapshotWithBlocks,
     bgType,
     fsm,
     onProgress,

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { DEFAULT_STYLE } from '../src/layout-engine.js';
-import { drawPreviewBackdrop, renderLyricCardToContext } from '../src/canvas-renderer.js';
+import { clearRendererCaches, drawFadeBand, drawPreviewBackdrop, renderLyricCardToContext } from '../src/canvas-renderer.js';
 
 function createRecordingContext() {
   const drawn = [];
@@ -152,6 +152,116 @@ test('drawPreviewBackdrop checker mode uses cached 2x2 CanvasPattern with a sing
     assert.equal(fillRectCalls.length, 3);
     assert.equal(fillRectCalls[2].fillStyle, patternCalls[1]);
   } finally {
+    if (OriginalOffscreenCanvas === undefined) {
+      delete globalThis.OffscreenCanvas;
+    } else {
+      globalThis.OffscreenCanvas = OriginalOffscreenCanvas;
+    }
+  }
+});
+
+test('renderLyricCardToContext caches fade band and 2-state lyric block sprites via OffscreenCanvas', () => {
+  const OriginalOffscreenCanvas = globalThis.OffscreenCanvas;
+  const createdCanvases = [];
+
+  class FullStubOffscreenCanvas {
+    constructor(width, height) {
+      this.width = width;
+      this.height = height;
+      this.fillTextCalls = [];
+      createdCanvases.push(this);
+    }
+    getContext(type) {
+      assert.equal(type, '2d');
+      const owner = this;
+      return {
+        font: '',
+        fillStyle: '',
+        globalAlpha: 1,
+        textAlign: 'left',
+        textBaseline: 'alphabetic',
+        shadowColor: '',
+        shadowBlur: 0,
+        shadowOffsetX: 0,
+        shadowOffsetY: 0,
+        clearRect() {},
+        fillRect() {},
+        createLinearGradient() {
+          return { addColorStop() {} };
+        },
+        measureText(str) {
+          return { width: [...String(str)].length * 20 };
+        },
+        save() {},
+        restore() {},
+        fillText(text, x, y) {
+          owner.fillTextCalls.push({ text, x, y });
+        }
+      };
+    }
+  }
+
+  globalThis.OffscreenCanvas = FullStubOffscreenCanvas;
+  try {
+    clearRendererCaches();
+    const drawImageCalls = [];
+    const targetCtx = {
+      globalAlpha: 1,
+      font: '',
+      fillStyle: '',
+      textAlign: 'left',
+      textBaseline: 'alphabetic',
+      shadowColor: '',
+      shadowBlur: 0,
+      shadowOffsetX: 0,
+      shadowOffsetY: 0,
+      clearRect() {},
+      fillRect() {},
+      createLinearGradient() {
+        return { addColorStop() {} };
+      },
+      measureText(str) {
+        return { width: [...String(str)].length * 20 };
+      },
+      save() {},
+      restore() {},
+      fillText() {
+        throw new Error('fillText should not be called on main targetCtx when OffscreenCanvas sprite cache is active');
+      },
+      drawImage(src, ...args) {
+        drawImageCalls.push({ src, args, alpha: this.globalAlpha });
+      }
+    };
+
+    const config = {
+      ...DEFAULT_STYLE,
+      scrollMs: 400,
+      cues: [
+        { id: 1, start: 0.0, end: 3.0, text: 'First cached line' },
+        { id: 2, start: 3.0, end: 6.0, text: 'Second cached line' }
+      ]
+    };
+
+    // First frame (settled at t = 1.5): creates fade band + sprites for visible cues
+    drawFadeBand(targetCtx, 1920, 1080, config);
+    const fadeCreatedCount = createdCanvases.length;
+    assert.equal(fadeCreatedCount, 1);
+
+    renderLyricCardToContext(targetCtx, 1920, 1080, 1.5, 'transparent', config);
+    const countAfterFrame1 = createdCanvases.length;
+    assert.ok(countAfterFrame1 > fadeCreatedCount);
+    assert.ok(drawImageCalls.length > 0);
+
+    // Second settled frame at t = 2.0: must reuse fade band and block sprites (no new OffscreenCanvas)
+    renderLyricCardToContext(targetCtx, 1920, 1080, 2.0, 'transparent', config);
+    assert.equal(createdCanvases.length, countAfterFrame1);
+
+    // Transition frame at t = 3.1: blends normal and active sprites via drawImage without target fillText
+    const callsBeforeTransition = drawImageCalls.length;
+    renderLyricCardToContext(targetCtx, 1920, 1080, 3.1, 'black', config);
+    assert.ok(drawImageCalls.length > callsBeforeTransition);
+  } finally {
+    clearRendererCaches();
     if (OriginalOffscreenCanvas === undefined) {
       delete globalThis.OffscreenCanvas;
     } else {

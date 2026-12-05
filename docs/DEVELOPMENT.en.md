@@ -18,9 +18,10 @@ The project uses native ES Modules with no build step, so the static files at th
 | `src/state-machine.js` | Playback and export lifecycle FSM (`IDLE` / `PLAYING` / `EXPORTING_OFFLINE` / `EXPORTING_REALTIME` / `CANCELLING`) |
 | `src/media-source.js` | Common playback source interface (silent clock and `<audio>` wrapper with safe `ObjectURL` lifecycle) |
 | `src/lrc-parser.js` | LRC UTF-8 / Shift_JIS auto-decoding, two-pass parsing (same-timestamp merge and empty-line breaks), and display/SRT timestamp formatters |
-| `src/layout-engine.js` | Style/font/resolution constants, BudouX/`Intl.Segmenter` wrapping, shared Canvas/EXO placement, break-aware cue timing, and immutable export snapshots |
-| `src/canvas-renderer.js` | Canvas 2D backdrop, edge-fade band, and scrolling lyric card rendering with instrumental break fade-out |
-| `src/video-exporter.js` | Offline WebM encoding via WebCodecs (`mediabunny`) and real-time `MediaRecorder` fallback |
+| `src/layout-engine.js` | Style/font/resolution constants, BudouX/`Intl.Segmenter` wrapping with bounded phrase and layout caches, shared Canvas/EXO placement, break-aware cue timing, and immutable export snapshots |
+| `src/canvas-renderer.js` | Canvas 2D backdrop, offscreen-cached edge-fade band, and 2-state sprite-cached scrolling lyric card rendering with instrumental break fade-out |
+| `src/video-exporter.js` | CFR 30fps static-skip frame planner, `Web Worker + OffscreenCanvas` export orchestration, main-thread WebCodecs / `MediaRecorder` fallback chain, and per-stage profiling logs |
+| `src/export-worker.js` | Dedicated module Web Worker using `OffscreenCanvas` and WebCodecs / MediaBunny (`EncodedVideoPacketSource`) to encode only dynamic frames, inject 1-byte VP9 `show_existing_frame` packets for static CFR 30fps frames with GPU alpha extraction, and transfer the resulting buffer zero-copy (falls back to `CanvasSource`) |
 | `src/subtitle-exporter.js` | Wrapped SRT, AviUtl EXO binary (surrogate-pair safe), and background band PNG generation plus download helper |
 | `src/ui-controller.js` | DOM references, view sync, standard/error notices, export UI lock, and modal/TOC controls |
 | `locales/en.json` | Single Source of Truth (SSoT) and fallback translation dictionary |
@@ -61,9 +62,10 @@ The test suite verifies:
 - `tests/logger.test.mjs`: structured `ENTER`/`SUCCESS`/`FAILURE`/`WARN` formatting and error normalization
 - `tests/media-source.test.mjs`: silent clock playback/seek/end behavior and deep-copy isolation of `createRenderSnapshot`
 - `tests/lrc-parser.test.mjs`: position-independent `[offset]` application, same-timestamp `\n` merging, empty timestamp instrumental breaks, and UTF-8 / Shift_JIS (CP932) fallback decoding
-- `tests/layout-engine.test.mjs`: Canvas / AviUtl EXO coordinate parity across all 4 placement modes in `computeTextPlacement`, instrumental break fade-out and anchor retention in `getCueTiming`, and phrase wrapping in `wrapTextLines`
+- `tests/layout-engine.test.mjs`: Canvas / AviUtl EXO coordinate parity across all 4 placement modes in `computeTextPlacement`, instrumental break fade-out and anchor retention in `getCueTiming`, phrase wrapping in `wrapTextLines`, layout block caching in `buildLayoutBlocks`, and bounded `phraseCache` eviction
 - `tests/subtitle-exporter.test.mjs`: wrapped line breaks and break end times in SRT / EXO, EXO coordinate parity, and surrogate-pair boundary safety in `encodeAviUtlTextHex`
-- `tests/canvas-renderer.test.mjs`: `-1` active cue return, highlight fade-out, scroll anchor retention during instrumental breaks, and cached 2×2 `CanvasPattern` rendering in checker mode
+- `tests/canvas-renderer.test.mjs`: `-1` active cue return, highlight fade-out, scroll anchor retention during instrumental breaks, cached 2×2 `CanvasPattern` rendering in checker mode, and offscreen fade-band / 2-state lyric sprite caching
+- `tests/video-exporter.test.mjs`: CFR 30fps static-skip frame planning (including post-end fade-out), encoder option resolution (`latencyMode: 'realtime'` and opaque `no-preference`), worker-first execution with main-thread fallback, profiling metrics logging, and cancellation recovery to `IDLE`
 - `tests/ui-controller.test.mjs`: help modal focus trap (`Tab` / `Shift+Tab` wrapping for single and multiple controls), background `.page-shell` `inert` toggling, focus return to the invoking trigger, and closed/repeated-open guards
 
 ## External Dependencies & Browser APIs
@@ -71,4 +73,4 @@ The test suite verifies:
 The following libraries are dynamically imported at runtime from jsDelivr. See [NOTICE.md](./NOTICE.md) for versions, licenses, and copyright notices.
 
 - **budoux (`0.10.5`)**: Phrase-boundary segmentation for Japanese lyrics. Falls back to built-in `Intl.Segmenter` if unavailable.
-- **mediabunny (`1.66.5`)**: Offline WebM encoding using WebCodecs (`VideoEncoder`). Falls back to real-time `MediaRecorder` capture when WebCodecs is unavailable.
+- **mediabunny (`1.66.5`)**: Offline CFR 30fps WebM encoding using `OffscreenCanvas`, Web Worker (`src/export-worker.js`), and WebCodecs (`VideoEncoder`). Falls back to main-thread WebCodecs when Worker/`OffscreenCanvas` is unavailable, and to real-time `MediaRecorder` capture when WebCodecs is unavailable. Export completion logs the active engine, rendered/reused frame counts, and per-stage timings to the console.
