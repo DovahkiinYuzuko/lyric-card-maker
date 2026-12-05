@@ -20,8 +20,8 @@ The project uses native ES Modules with no build step, so the static files at th
 | `src/lrc-parser.js` | LRC UTF-8 / Shift_JIS auto-decoding, two-pass parsing (same-timestamp merge and empty-line breaks), and display/SRT timestamp formatters |
 | `src/layout-engine.js` | Style/font/resolution constants, BudouX/`Intl.Segmenter` wrapping with bounded phrase and layout caches, shared Canvas/EXO placement, break-aware cue timing, and immutable export snapshots |
 | `src/canvas-renderer.js` | Canvas 2D backdrop, offscreen-cached edge-fade band, and 2-state sprite-cached scrolling lyric card rendering with instrumental break fade-out |
-| `src/video-exporter.js` | CFR 30fps static-skip frame planner, `Web Worker + OffscreenCanvas` export orchestration, main-thread WebCodecs / `MediaRecorder` fallback chain, and per-stage profiling logs |
-| `src/export-worker.js` | Dedicated module Web Worker using `OffscreenCanvas` and WebCodecs / MediaBunny (`EncodedVideoPacketSource`) to encode only dynamic frames, inject 1-byte VP9 `show_existing_frame` packets for static CFR 30fps frames with GPU alpha extraction, and transfer the resulting buffer zero-copy (falls back to `CanvasSource`) |
+| `src/video-exporter.js` | CFR 30fps static-skip frame planner, multi-worker parallel GOP encoding + VP9 `show_existing_frame` muxing orchestration, single-worker / main-thread WebCodecs / `MediaRecorder` fallback chain, and per-stage profiling logs |
+| `src/export-worker.js` | Dedicated module Web Worker using `OffscreenCanvas` and WebCodecs / MediaBunny (`EncodedVideoPacketSource`) for parallel GOP segment encoding as well as single-worker 1-byte VP9 `show_existing_frame` static injection with GPU alpha extraction (falls back to `CanvasSource`) |
 | `src/subtitle-exporter.js` | Wrapped SRT, AviUtl EXO binary (surrogate-pair safe), and background band PNG generation plus download helper |
 | `src/ui-controller.js` | DOM references, view sync, standard/error notices, export UI lock, and modal/TOC controls |
 | `locales/en.json` | Single Source of Truth (SSoT) and fallback translation dictionary |

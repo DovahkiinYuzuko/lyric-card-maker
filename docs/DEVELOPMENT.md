@@ -20,8 +20,8 @@
 | `src/lrc-parser.js` | LRC バイト列の UTF-8 / Shift_JIS 自動判別デコード、2 パス解析（同時刻結合・空行間奏対応）、および表示・SRT 時刻フォーマット |
 | `src/layout-engine.js` | スタイル/書体/解像度定数、BudouX/`Intl.Segmenter` 文節折り返し（上限付きキャッシュ・ブロック折り返しキャッシュ）、Canvas/EXO 共通座標計算、間奏対応タイミング計算、書き出し用スナップショット固定 |
 | `src/canvas-renderer.js` | Canvas 2D 背景・オフスクリーンキャッシュ付き端フェード黒帯・2状態スプライトキャッシュによる縦スクロール歌詞カード描画（間奏ハイライト減衰対応） |
-| `src/video-exporter.js` | CFR 30fps 静止スキップ計画、`Web Worker + OffscreenCanvas` 優先起動、メインスレッド WebCodecs / `MediaRecorder` 段階フォールバック、および工程別プロファイリング計測ログ |
-| `src/export-worker.js` | `OffscreenCanvas` と WebCodecs / MediaBunny（`EncodedVideoPacketSource`）を用い、動的フレームのみエンコード＋静止フレームへの VP9 `show_existing_frame`（1 バイト）直接注入＋GPU アルファ抽出で裏スレッド CFR 30fps WebM を生成・ゼロコピー返却する専用モジュール Worker（非対応時は `CanvasSource` へフォールバック） |
+| `src/video-exporter.js` | CFR 30fps 静止スキップ計画、複数 Web Worker による並列 GOP エンコード＋VP9 `show_existing_frame` 結合オーケストレーション、単一 Worker / メインスレッド WebCodecs / `MediaRecorder` 段階フォールバック、および工程別プロファイリング計測ログ |
+| `src/export-worker.js` | `OffscreenCanvas` と WebCodecs / MediaBunny（`EncodedVideoPacketSource`）を用い、並列 GOP セグメントエンコードおよび単一 Worker での VP9 `show_existing_frame`（1 バイト）静止 0ms 直接注入＋GPU アルファ抽出を担う専用モジュール Worker（非対応時は `CanvasSource` へフォールバック） |
 | `src/subtitle-exporter.js` | 文節折り返し反映 SRT・AviUtl EXO バイナリ（サロゲートペア保護）・黒帯 PNG 生成およびダウンロード補助 |
 | `src/ui-controller.js` | DOM 参照収集・表示同期・通常/エラー通知・書き出し中 UI 一括ロック・モーダル/目次制御 |
 | `locales/en.json` | 翻訳辞書の Single Source of Truth（SSoT）兼フォールバック辞書 |
