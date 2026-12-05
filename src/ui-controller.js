@@ -10,8 +10,27 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])'
+].join(', ');
+
+function getFocusableElements(container) {
+  if (!container || typeof container.querySelectorAll !== 'function') return [];
+  return Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter((node) => {
+    if (node.hidden || node.disabled) return false;
+    if (typeof node.closest === 'function' && node.closest('[hidden], [inert]')) return false;
+    return true;
+  });
+}
+
 export function collectElements(doc = document) {
   return {
+    pageShell: doc.querySelector('.page-shell'),
     specResolution: doc.getElementById('specResolution'),
     specPlacement: doc.getElementById('specPlacement'),
     specCueCount: doc.getElementById('specCueCount'),
@@ -97,11 +116,13 @@ export function collectElements(doc = document) {
   };
 }
 
-export function createUiController({ el, getT, onSeekCue } = {}) {
+export function createUiController({ el, getT, onSeekCue, doc } = {}) {
   let noticeTimer = null;
   let exportLocked = false;
+  let previousHelpFocus = null;
 
   const t = (key, params) => getT()(key, params);
+  const getOwnerDoc = () => doc || (el.helpModalBackdrop && el.helpModalBackdrop.ownerDocument) || (typeof document !== 'undefined' ? document : null);
 
   const lockableControls = [
     el.bgModeGradient,
@@ -381,14 +402,71 @@ export function createUiController({ el, getT, onSeekCue } = {}) {
     trigger.setAttribute('aria-expanded', 'true');
   }
 
+  function handleHelpModalKeydown(e) {
+    if (e.key !== 'Tab') return;
+    if (!el.helpModalBackdrop || el.helpModalBackdrop.hidden) return;
+    const ownerDoc = getOwnerDoc();
+    const focusables = getFocusableElements(el.helpModalBackdrop);
+    if (focusables.length === 0) {
+      e.preventDefault();
+      return;
+    }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = ownerDoc ? ownerDoc.activeElement : null;
+
+    if (focusables.length === 1) {
+      e.preventDefault();
+      first.focus();
+      return;
+    }
+
+    const isInside = typeof el.helpModalBackdrop.contains === 'function'
+      ? el.helpModalBackdrop.contains(active)
+      : focusables.includes(active);
+    if (e.shiftKey) {
+      if (!isInside || active === first) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else if (!isInside || active === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+
   function openHelpModal() {
+    if (!el.helpModalBackdrop || !el.helpModalBackdrop.hidden) return;
+    const ownerDoc = getOwnerDoc();
+    previousHelpFocus = ownerDoc ? ownerDoc.activeElement : null;
     closeAllMenus();
     el.helpModalBackdrop.hidden = false;
-    el.btnCloseHelp.focus();
+    if (el.pageShell) {
+      el.pageShell.inert = true;
+    }
+    if (ownerDoc && typeof ownerDoc.addEventListener === 'function') {
+      ownerDoc.addEventListener('keydown', handleHelpModalKeydown);
+    }
+    if (el.btnCloseHelp && typeof el.btnCloseHelp.focus === 'function') {
+      el.btnCloseHelp.focus();
+    }
   }
 
   function closeHelpModal() {
+    if (!el.helpModalBackdrop || el.helpModalBackdrop.hidden) return;
+    const ownerDoc = getOwnerDoc();
     el.helpModalBackdrop.hidden = true;
+    if (el.pageShell) {
+      el.pageShell.inert = false;
+    }
+    if (ownerDoc && typeof ownerDoc.removeEventListener === 'function') {
+      ownerDoc.removeEventListener('keydown', handleHelpModalKeydown);
+    }
+    const restoreTarget = previousHelpFocus;
+    previousHelpFocus = null;
+    if (restoreTarget && restoreTarget.isConnected !== false && typeof restoreTarget.focus === 'function') {
+      restoreTarget.focus();
+    }
   }
 
   function setupTocObserver(doc = document) {

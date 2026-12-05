@@ -63,7 +63,8 @@ node --test tests
 - `tests/lrc-parser.test.mjs`: 末尾 `[offset]` の全行適用・同時刻複数行の `\n` 結合・空行による間奏区切り・UTF-8 / Shift_JIS（CP932）自動判別デコード
 - `tests/layout-engine.test.mjs`: `computeTextPlacement` による Canvas / AviUtl EXO 座標の 4 パターン一致、`getCueTiming` の間奏ハイライト減衰とアンカー保持、`wrapTextLines` の文節折り返し
 - `tests/subtitle-exporter.test.mjs`: 折り返し改行と間奏時刻の SRT / EXO 反映、EXO 座標一致、`encodeAviUtlTextHex` のサロゲートペア境界保護
-- `tests/canvas-renderer.test.mjs`: 間奏中のアクティブ行 `-1` 返却、ハイライト減衰、スクロール位置維持
+- `tests/canvas-renderer.test.mjs`: 間奏中のアクティブ行 `-1` 返却、ハイライト減衰、スクロール位置維持、および透過確認モードの 2×2 `CanvasPattern` キャッシュ描画
+- `tests/ui-controller.test.mjs`: ヘルプモーダル開閉時のフォーカストラップ（単一/複数要素の `Tab`・`Shift+Tab` 循環）、背面 `.page-shell` の `inert` 切替、元トリガーへのフォーカス復帰、および閉状態・重複オープン時の保護
 
 ## 外部依存とブラウザ API
 

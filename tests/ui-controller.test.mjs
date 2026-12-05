@@ -1,0 +1,189 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { createUiController } from '../src/ui-controller.js';
+
+function createFakeElement(doc, id, { tagName = 'BUTTON', disabled = false, hidden = false } = {}) {
+  const el = {
+    id,
+    tagName,
+    disabled,
+    hidden,
+    inert: false,
+    isConnected: true,
+    attributes: new Map(),
+    focusCalls: 0,
+    ownerDocument: doc,
+    setAttribute(name, value) {
+      this.attributes.set(name, String(value));
+    },
+    getAttribute(name) {
+      return this.attributes.has(name) ? this.attributes.get(name) : null;
+    },
+    removeAttribute(name) {
+      this.attributes.delete(name);
+    },
+    focus() {
+      this.focusCalls += 1;
+      doc.activeElement = this;
+    },
+    contains(target) {
+      return target === this || (this._children || []).some((child) => child.contains(target));
+    },
+    querySelectorAll() {
+      return (this._children || []).filter((child) => !child.disabled && !child.hidden);
+    },
+    _children: []
+  };
+  return el;
+}
+
+function createFakeDocument() {
+  const listeners = new Map();
+  const doc = {
+    activeElement: null,
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      if (listeners.has(type)) listeners.get(type).delete(fn);
+    },
+    dispatchKeydown(key, { shiftKey = false } = {}) {
+      const event = {
+        key,
+        shiftKey,
+        defaultPrevented: false,
+        preventDefault() {
+          this.defaultPrevented = true;
+        }
+      };
+      const set = listeners.get('keydown');
+      if (set) {
+        for (const fn of [...set]) {
+          fn(event);
+        }
+      }
+      return event;
+    }
+  };
+  return doc;
+}
+
+function setupHelpModalFixture({ extraFocusableCount = 0 } = {}) {
+  const doc = createFakeDocument();
+  const pageShell = createFakeElement(doc, 'pageShell', { tagName: 'DIV' });
+  const btnOpenHelpHeader = createFakeElement(doc, 'btnOpenHelpHeader');
+  const btnOther = createFakeElement(doc, 'btnOther');
+  const btnCloseHelp = createFakeElement(doc, 'btnCloseHelp');
+  const helpModalBackdrop = createFakeElement(doc, 'helpModalBackdrop', { tagName: 'DIV', hidden: true });
+  const menuRes = createFakeElement(doc, 'menuRes', { tagName: 'UL', hidden: true });
+  const triggerRes = createFakeElement(doc, 'triggerRes');
+  const menuFont = createFakeElement(doc, 'menuFont', { tagName: 'UL', hidden: true });
+  const triggerFont = createFakeElement(doc, 'triggerFont');
+  const mobileSheetBackdrop = createFakeElement(doc, 'mobileSheetBackdrop', { tagName: 'DIV', hidden: true });
+
+  const focusables = [btnCloseHelp];
+  for (let i = 0; i < extraFocusableCount; i += 1) {
+    focusables.push(createFakeElement(doc, `extraControl${i}`));
+  }
+  helpModalBackdrop._children = focusables;
+
+  const ui = createUiController({
+    el: {
+      pageShell,
+      btnOpenHelpHeader,
+      btnCloseHelp,
+      helpModalBackdrop,
+      menuRes,
+      triggerRes,
+      menuFont,
+      triggerFont,
+      mobileSheetBackdrop
+    },
+    getT: () => (k) => k,
+    doc
+  });
+
+  return {
+    doc,
+    ui,
+    pageShell,
+    btnOpenHelpHeader,
+    btnOther,
+    btnCloseHelp,
+    helpModalBackdrop,
+    focusables
+  };
+}
+
+test('openHelpModal traps Tab/Shift+Tab inside single-control modal, sets pageShell inert, and closeHelpModal restores focus', () => {
+  const { doc, ui, pageShell, btnOpenHelpHeader, btnCloseHelp, helpModalBackdrop } = setupHelpModalFixture();
+
+  btnOpenHelpHeader.focus();
+  assert.equal(doc.activeElement, btnOpenHelpHeader);
+
+  ui.openHelpModal();
+  assert.equal(helpModalBackdrop.hidden, false);
+  assert.equal(pageShell.inert, true);
+  assert.equal(doc.activeElement, btnCloseHelp);
+
+  const tabEvt = doc.dispatchKeydown('Tab');
+  assert.equal(tabEvt.defaultPrevented, true);
+  assert.equal(doc.activeElement, btnCloseHelp);
+
+  const shiftTabEvt = doc.dispatchKeydown('Tab', { shiftKey: true });
+  assert.equal(shiftTabEvt.defaultPrevented, true);
+  assert.equal(doc.activeElement, btnCloseHelp);
+
+  ui.closeHelpModal();
+  assert.equal(helpModalBackdrop.hidden, true);
+  assert.equal(pageShell.inert, false);
+  assert.equal(doc.activeElement, btnOpenHelpHeader);
+
+  const afterCloseTab = doc.dispatchKeydown('Tab');
+  assert.equal(afterCloseTab.defaultPrevented, false);
+});
+
+test('help modal focus trap wraps around across multiple focusable controls without blocking middle tabbing', () => {
+  const { doc, ui, focusables } = setupHelpModalFixture({ extraFocusableCount: 2 });
+  const [first, middle, last] = focusables;
+
+  ui.openHelpModal();
+  assert.equal(doc.activeElement, first);
+
+  // Shift+Tab on first wraps to last
+  const wrapBack = doc.dispatchKeydown('Tab', { shiftKey: true });
+  assert.equal(wrapBack.defaultPrevented, true);
+  assert.equal(doc.activeElement, last);
+
+  // Tab on last wraps to first
+  const wrapForward = doc.dispatchKeydown('Tab');
+  assert.equal(wrapForward.defaultPrevented, true);
+  assert.equal(doc.activeElement, first);
+
+  // Tab on middle element should not be intercepted
+  middle.focus();
+  const middleTab = doc.dispatchKeydown('Tab');
+  assert.equal(middleTab.defaultPrevented, false);
+  assert.equal(doc.activeElement, middle);
+});
+
+test('closeHelpModal is a no-op when already closed and repeated openHelpModal preserves original invoker', () => {
+  const { doc, ui, btnOpenHelpHeader, btnOther, btnCloseHelp } = setupHelpModalFixture();
+
+  btnOpenHelpHeader.focus();
+  ui.openHelpModal();
+  assert.equal(doc.activeElement, btnCloseHelp);
+
+  // Repeated open while already open must not overwrite stored invoker with btnCloseHelp
+  ui.openHelpModal();
+
+  ui.closeHelpModal();
+  assert.equal(doc.activeElement, btnOpenHelpHeader);
+
+  // Move focus elsewhere and invoke closeHelpModal again (e.g. Escape key when modal is closed)
+  btnOther.focus();
+  ui.closeHelpModal();
+  assert.equal(doc.activeElement, btnOther);
+});

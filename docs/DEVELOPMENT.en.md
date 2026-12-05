@@ -63,7 +63,8 @@ The test suite verifies:
 - `tests/lrc-parser.test.mjs`: position-independent `[offset]` application, same-timestamp `\n` merging, empty timestamp instrumental breaks, and UTF-8 / Shift_JIS (CP932) fallback decoding
 - `tests/layout-engine.test.mjs`: Canvas / AviUtl EXO coordinate parity across all 4 placement modes in `computeTextPlacement`, instrumental break fade-out and anchor retention in `getCueTiming`, and phrase wrapping in `wrapTextLines`
 - `tests/subtitle-exporter.test.mjs`: wrapped line breaks and break end times in SRT / EXO, EXO coordinate parity, and surrogate-pair boundary safety in `encodeAviUtlTextHex`
-- `tests/canvas-renderer.test.mjs`: `-1` active cue return, highlight fade-out, and scroll anchor retention during instrumental breaks
+- `tests/canvas-renderer.test.mjs`: `-1` active cue return, highlight fade-out, scroll anchor retention during instrumental breaks, and cached 2×2 `CanvasPattern` rendering in checker mode
+- `tests/ui-controller.test.mjs`: help modal focus trap (`Tab` / `Shift+Tab` wrapping for single and multiple controls), background `.page-shell` `inert` toggling, focus return to the invoking trigger, and closed/repeated-open guards
 
 ## External Dependencies & Browser APIs
 

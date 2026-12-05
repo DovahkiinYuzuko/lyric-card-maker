@@ -45,3 +45,4 @@
 !tests/layout-engine.test.mjs
 !tests/subtitle-exporter.test.mjs
 !tests/canvas-renderer.test.mjs
+!tests/ui-controller.test.mjs

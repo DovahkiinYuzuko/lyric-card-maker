@@ -1,5 +1,51 @@
 import { getFontOption, wrapTextLines, computeTextPlacement, getCueTiming } from './layout-engine.js';
 
+const checkerPatternCache = new WeakMap();
+
+function createCheckerTileCanvas(cell) {
+  const size = cell * 2;
+  let tile = null;
+  if (typeof OffscreenCanvas === 'function') {
+    tile = new OffscreenCanvas(size, size);
+  } else if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+    tile = document.createElement('canvas');
+    tile.width = size;
+    tile.height = size;
+  }
+  if (!tile) return null;
+
+  const tileCtx = tile.getContext('2d');
+  if (!tileCtx) return null;
+
+  tileCtx.fillStyle = '#323236';
+  tileCtx.fillRect(0, 0, cell, cell);
+  tileCtx.fillStyle = '#222226';
+  tileCtx.fillRect(cell, 0, cell, cell);
+  tileCtx.fillStyle = '#222226';
+  tileCtx.fillRect(0, cell, cell, cell);
+  tileCtx.fillStyle = '#323236';
+  tileCtx.fillRect(cell, cell, cell, cell);
+  return tile;
+}
+
+function getCheckerPattern(targetCtx, cell) {
+  const cached = checkerPatternCache.get(targetCtx);
+  if (cached && cached.cell === cell) {
+    return cached.pattern;
+  }
+  if (typeof targetCtx.createPattern !== 'function') {
+    return null;
+  }
+  const tile = createCheckerTileCanvas(cell);
+  if (!tile) return null;
+
+  const pattern = targetCtx.createPattern(tile, 'repeat');
+  if (pattern) {
+    checkerPatternCache.set(targetCtx, { cell, pattern });
+  }
+  return pattern;
+}
+
 export function drawFadeBand(targetCtx, w, h, style) {
   const bandW = Math.round(w * (style.bandWidthPct / 100));
   const alpha = style.bgOpacity;
@@ -42,13 +88,9 @@ export function drawPreviewBackdrop(targetCtx, w, h, bgConfig) {
 
   if (bgConfig.bgMode === 'checker') {
     const cell = Math.max(20, Math.round(Math.min(w, h) / 26));
-    for (let y = 0; y < h; y += cell) {
-      for (let x = 0; x < w; x += cell) {
-        const even = ((Math.floor(x / cell) + Math.floor(y / cell)) % 2) === 0;
-        targetCtx.fillStyle = even ? '#323236' : '#222226';
-        targetCtx.fillRect(x, y, cell, cell);
-      }
-    }
+    const pattern = getCheckerPattern(targetCtx, cell);
+    targetCtx.fillStyle = pattern || '#222226';
+    targetCtx.fillRect(0, 0, w, h);
     return;
   }
 
