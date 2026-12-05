@@ -3,8 +3,13 @@ import assert from 'node:assert/strict';
 
 import {
   DEFAULT_STYLE,
+  PHRASE_CACHE_LIMIT,
+  buildLayoutBlocks,
+  clearLayoutCaches,
   computeTextPlacement,
   getCueTiming,
+  getPhraseCacheSize,
+  segmentPhrases,
   wrapTextLines
 } from '../src/layout-engine.js';
 
@@ -102,4 +107,46 @@ test('wrapTextLines wraps long Japanese text by phrase width and preserves expli
   for (const line of wrapped) {
     assert.ok([...line].length * 20 <= 120, `Line exceeded maxWidth: ${line}`);
   }
+});
+
+test('buildLayoutBlocks caches wrapped blocks per layout key and skips repeated measureText calls', () => {
+  clearLayoutCaches();
+  let measureCount = 0;
+  const fakeCtx = {
+    font: '',
+    measureText(str) {
+      measureCount++;
+      return { width: [...String(str)].length * 20 };
+    }
+  };
+  const config = {
+    ...DEFAULT_STYLE,
+    cues: [
+      { id: 1, start: 0, end: 3, text: '夜空に光る星を追いかけて' },
+      { id: 2, start: 3, end: 6, text: '二行目の歌詞です' }
+    ]
+  };
+  const placement = computeTextPlacement(config);
+
+  const first = buildLayoutBlocks(fakeCtx, config, placement);
+  assert.ok(measureCount > 0);
+  const countAfterFirst = measureCount;
+
+  const second = buildLayoutBlocks(fakeCtx, config, placement);
+  assert.equal(measureCount, countAfterFirst, 'Second call with identical inputs should not call measureText');
+  assert.equal(second, first);
+
+  const resizedConfig = { ...config, fontSize: config.fontSize + 4 };
+  const third = buildLayoutBlocks(fakeCtx, resizedConfig, placement);
+  assert.ok(measureCount > countAfterFirst, 'Changed fontSize should invalidate layout cache');
+  assert.notEqual(third, first);
+});
+
+test('segmentPhrases enforces PHRASE_CACHE_LIMIT so cache size never grows unbounded', () => {
+  clearLayoutCaches();
+  const total = PHRASE_CACHE_LIMIT + 50;
+  for (let i = 0; i < total; i++) {
+    segmentPhrases(`歌詞テスト行_${i}`);
+  }
+  assert.ok(getPhraseCacheSize() <= PHRASE_CACHE_LIMIT);
 });

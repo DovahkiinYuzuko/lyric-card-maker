@@ -1,17 +1,47 @@
-import { getFontOption, wrapTextLines, computeTextPlacement, getCueTiming } from './layout-engine.js';
+import { getFontOption, buildLayoutBlocks, computeTextPlacement, getCueTiming } from './layout-engine.js';
 
 const checkerPatternCache = new WeakMap();
+const fadeBandCache = new Map();
+const blockSpriteCache = new Map();
+const FADE_BAND_CACHE_LIMIT = 16;
+const BLOCK_SPRITE_CACHE_LIMIT = 120;
+const ACTIVE_SCALE = 1.12;
+
+function setBoundedMapEntry(cache, key, value, limit) {
+  if (cache.has(key)) {
+    cache.delete(key);
+  } else if (cache.size >= limit) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey !== undefined) {
+      cache.delete(oldestKey);
+    }
+  }
+  cache.set(key, value);
+}
+
+function createScratchCanvas(width, height) {
+  const safeW = Math.max(1, Math.ceil(width));
+  const safeH = Math.max(1, Math.ceil(height));
+  if (typeof OffscreenCanvas === 'function') {
+    return new OffscreenCanvas(safeW, safeH);
+  }
+  if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+    const canvas = document.createElement('canvas');
+    canvas.width = safeW;
+    canvas.height = safeH;
+    return canvas;
+  }
+  return null;
+}
+
+export function clearRendererCaches() {
+  fadeBandCache.clear();
+  blockSpriteCache.clear();
+}
 
 function createCheckerTileCanvas(cell) {
   const size = cell * 2;
-  let tile = null;
-  if (typeof OffscreenCanvas === 'function') {
-    tile = new OffscreenCanvas(size, size);
-  } else if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
-    tile = document.createElement('canvas');
-    tile.width = size;
-    tile.height = size;
-  }
+  const tile = createScratchCanvas(size, size);
   if (!tile) return null;
 
   const tileCtx = tile.getContext('2d');
@@ -55,6 +85,34 @@ export function drawFadeBand(targetCtx, w, h, style) {
     targetCtx.fillStyle = `rgba(0, 0, 0, ${alpha})`;
     targetCtx.fillRect(0, 0, w, h);
     return;
+  }
+
+  const drawX = style.position === 'left' ? 0 : (w - bandW);
+  if (typeof targetCtx.drawImage === 'function') {
+    const cacheKey = `${bandW}|${h}|${alpha}|${style.position}`;
+    let cached = fadeBandCache.get(cacheKey);
+    if (cached) {
+      fadeBandCache.delete(cacheKey);
+      fadeBandCache.set(cacheKey, cached);
+      targetCtx.drawImage(cached, drawX, 0);
+      return;
+    }
+
+    const scratch = createScratchCanvas(bandW, h);
+    const sctx = scratch ? scratch.getContext('2d') : null;
+    if (scratch && sctx) {
+      const grad = style.position === 'left'
+        ? sctx.createLinearGradient(0, 0, bandW, 0)
+        : sctx.createLinearGradient(bandW, 0, 0, 0);
+      grad.addColorStop(0, `rgba(0, 0, 0, ${alpha})`);
+      grad.addColorStop(0.68, `rgba(0, 0, 0, ${(alpha * 0.82).toFixed(3)})`);
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      sctx.fillStyle = grad;
+      sctx.fillRect(0, 0, bandW, h);
+      setBoundedMapEntry(fadeBandCache, cacheKey, scratch, FADE_BAND_CACHE_LIMIT);
+      targetCtx.drawImage(scratch, drawX, 0);
+      return;
+    }
   }
 
   let grad;
@@ -114,6 +172,89 @@ export function drawPreviewBackdrop(targetCtx, w, h, bgConfig) {
   targetCtx.fillRect(0, 0, w, h);
 }
 
+function getOrCreateBlockSprite(targetCtx, block, {
+  state,
+  baseSize,
+  lineHeight,
+  fontCfg,
+  align
+}) {
+  const isActive = state === 'active';
+  const size = isActive ? (baseSize * ACTIVE_SCALE) : baseSize;
+  const weight = isActive ? 700 : 500;
+  const shadowBlur = isActive ? Math.max(8, size * 0.24) : 4;
+  const key = `${state}|${fontCfg.value}|${baseSize}|${align}|${block.lines.join('\n')}`;
+
+  if (blockSpriteCache.has(key)) {
+    const cached = blockSpriteCache.get(key);
+    blockSpriteCache.delete(key);
+    blockSpriteCache.set(key, cached);
+    return cached;
+  }
+
+  const fontSpec = `${weight} ${size.toFixed(1)}px ${fontCfg.css}`;
+  targetCtx.font = fontSpec;
+  let maxLineW = 0;
+  for (let i = 0; i < block.lines.length; i++) {
+    const measured = targetCtx.measureText(block.lines[i]).width;
+    if (measured > maxLineW) maxLineW = measured;
+  }
+
+  const pad = Math.ceil(shadowBlur * 2 + 12);
+  const spriteW = Math.max(2, Math.ceil(maxLineW) + pad * 2);
+  const spriteH = Math.max(2, Math.ceil(block.height + size * 0.4) + pad * 2);
+  const scratch = createScratchCanvas(spriteW, spriteH);
+  const sctx = scratch ? scratch.getContext('2d') : null;
+  if (!scratch || !sctx) return null;
+
+  const anchorX = align === 'right' ? (spriteW - pad) : pad;
+  const anchorY = spriteH / 2;
+
+  sctx.textAlign = align;
+  sctx.textBaseline = 'middle';
+  sctx.font = fontSpec;
+  sctx.fillStyle = '#ffffff';
+  sctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+  sctx.shadowBlur = shadowBlur;
+  sctx.shadowOffsetX = 0;
+  sctx.shadowOffsetY = 2;
+
+  const startLineY = anchorY - block.height / 2 + lineHeight / 2;
+  for (let li = 0; li < block.lines.length; li++) {
+    sctx.fillText(block.lines[li], anchorX, startLineY + li * lineHeight);
+  }
+
+  const entry = {
+    canvas: scratch,
+    width: spriteW,
+    height: spriteH,
+    anchorX,
+    anchorY
+  };
+  setBoundedMapEntry(blockSpriteCache, key, entry, BLOCK_SPRITE_CACHE_LIMIT);
+  return entry;
+}
+
+function drawBlockSprite(targetCtx, sprite, textX, screenCenterY, alpha, scale) {
+  if (alpha <= 0.005) return;
+  targetCtx.save();
+  targetCtx.globalAlpha = alpha;
+  if (Math.abs(scale - 1) <= 0.0005) {
+    targetCtx.drawImage(
+      sprite.canvas,
+      Math.round(textX - sprite.anchorX),
+      Math.round(screenCenterY - sprite.anchorY)
+    );
+  } else {
+    const drawW = sprite.width * scale;
+    const drawH = sprite.height * scale;
+    const drawX = textX - sprite.anchorX * scale;
+    const drawY = screenCenterY - sprite.anchorY * scale;
+    targetCtx.drawImage(sprite.canvas, drawX, drawY, drawW, drawH);
+  }
+  targetCtx.restore();
+}
+
 export function renderLyricCardToContext(targetCtx, w, h, t, bgType, renderConfig) {
   targetCtx.clearRect(0, 0, w, h);
 
@@ -139,26 +280,13 @@ export function renderLyricCardToContext(targetCtx, w, h, t, bgType, renderConfi
     marginX: renderConfig.marginX,
     focusYPct: renderConfig.focusYPct
   });
-  const maxTextW = placement.maxTextW;
   const baseSize = renderConfig.fontSize;
-  const activeScale = 1.12;
+  const activeScale = ACTIVE_SCALE;
   const lineHeight = baseSize * 1.38;
 
-  targetCtx.font = `700 ${Math.round(baseSize * activeScale)}px ${fontCfg.css}`;
-  const blocks = [];
-  let cursorY = 0;
-  for (let i = 0; i < cues.length; i++) {
-    const lines = wrapTextLines(targetCtx, cues[i].text, maxTextW);
-    const blockH = lines.length * lineHeight;
-    blocks.push({
-      index: i,
-      lines,
-      topY: cursorY,
-      centerY: cursorY + blockH / 2,
-      height: blockH
-    });
-    cursorY += blockH + renderConfig.lineGap;
-  }
+  const blocks = Array.isArray(renderConfig.precomputedBlocks) && renderConfig.precomputedBlocks.length === cues.length
+    ? renderConfig.precomputedBlocks
+    : buildLayoutBlocks(targetCtx, renderConfig, placement);
 
   const {
     activeIndex,
@@ -223,6 +351,60 @@ export function renderLyricCardToContext(targetCtx, w, h, t, bgType, renderConfi
 
     const finalAlpha = Math.max(0, Math.min(1, lineAlpha * edgeFade));
     if (finalAlpha <= 0.01) continue;
+
+    const canUseSpriteCache = typeof targetCtx.drawImage === 'function' && (
+      typeof OffscreenCanvas === 'function' ||
+      (typeof document !== 'undefined' && typeof document.createElement === 'function')
+    );
+
+    if (canUseSpriteCache) {
+      if (emphasis <= 0.001) {
+        const normalSprite = getOrCreateBlockSprite(targetCtx, b, {
+          state: 'normal',
+          baseSize,
+          lineHeight,
+          fontCfg,
+          align
+        });
+        if (normalSprite) {
+          drawBlockSprite(targetCtx, normalSprite, textX, screenCenterY, finalAlpha, 1);
+          continue;
+        }
+      } else if (emphasis >= 0.999) {
+        const activeSprite = getOrCreateBlockSprite(targetCtx, b, {
+          state: 'active',
+          baseSize,
+          lineHeight,
+          fontCfg,
+          align
+        });
+        if (activeSprite) {
+          drawBlockSprite(targetCtx, activeSprite, textX, screenCenterY, finalAlpha, 1);
+          continue;
+        }
+      } else {
+        const normalSprite = getOrCreateBlockSprite(targetCtx, b, {
+          state: 'normal',
+          baseSize,
+          lineHeight,
+          fontCfg,
+          align
+        });
+        const activeSprite = getOrCreateBlockSprite(targetCtx, b, {
+          state: 'active',
+          baseSize,
+          lineHeight,
+          fontCfg,
+          align
+        });
+        if (normalSprite && activeSprite) {
+          const targetScale = 1 + (activeScale - 1) * emphasis;
+          drawBlockSprite(targetCtx, normalSprite, textX, screenCenterY, finalAlpha * (1 - emphasis), targetScale);
+          drawBlockSprite(targetCtx, activeSprite, textX, screenCenterY, finalAlpha * emphasis, targetScale / activeScale);
+          continue;
+        }
+      }
+    }
 
     const size = baseSize * (1 + (activeScale - 1) * emphasis);
     const weight = emphasis > 0.35 ? 700 : 500;
