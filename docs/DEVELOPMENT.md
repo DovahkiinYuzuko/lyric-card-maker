@@ -10,10 +10,19 @@
 
 | パス | 役割 |
 | :--- | :--- |
-| `index.html` | アプリのマークアップ構造（UI 文言は `data-i18n*` 属性で外部参照） |
+| `index.html` | アプリのマークアップ構造（UI 文言は `data-i18n*` 属性で外部参照、`<script type="module" src="src/main.js">`） |
 | `style.css` | 全体のスタイルシート |
-| `app.js` | エントリポイントおよび描画・解析・書き出し・UI 制御 |
+| `src/main.js` | エントリポイント・各モジュール結線・再生ループ・メディア読込エラー処理 |
 | `src/i18n.js` | ロケール候補解決・動的辞書読み込み・英語フォールバック・DOM 適用 |
+| `src/logger.js` | 主要処理の入口/出口・`SUCCESS`/`FAILURE`・詳細コンテキストの構造化ロガー |
+| `src/state-machine.js` | 再生/書き出しライフサイクル FSM（`IDLE` / `PLAYING` / `EXPORTING_OFFLINE` / `EXPORTING_REALTIME` / `CANCELLING`） |
+| `src/media-source.js` | 再生ソース共通インターフェース（無音クロックおよび `<audio>` 要素ラップ・`ObjectURL` 管理） |
+| `src/lrc-parser.js` | LRC 歌詞テキスト解析および表示・SRT 時刻フォーマット |
+| `src/layout-engine.js` | スタイル/書体/解像度定数、BudouX/`Intl.Segmenter` 文節折り返し、イージング、書き出し用スナップショット固定 |
+| `src/canvas-renderer.js` | Canvas 2D 背景・端フェード黒帯・縦スクロール歌詞カード描画 |
+| `src/video-exporter.js` | WebCodecs（mediabunny）オフライン書き出しおよび `MediaRecorder` リアルタイムフォールバック |
+| `src/subtitle-exporter.js` | SRT・AviUtl EXO バイナリ・黒帯 PNG 生成およびダウンロード補助 |
+| `src/ui-controller.js` | DOM 参照収集・表示同期・通常/エラー通知・書き出し中 UI 一括ロック・モーダル/目次制御 |
 | `locales/en.json` | 翻訳辞書の Single Source of Truth（SSoT）兼フォールバック辞書 |
 | `locales/<lang>.json` | 各言語の翻訳辞書（例: `locales/ja.json`） |
 
@@ -42,15 +51,15 @@ npx serve .
 Node.js 標準のテストランナーで純粋ロジックおよび `locales/` 配下の全辞書整合性を検証できます。
 
 ```bash
-node --test tests/i18n.test.mjs
+node --test tests/i18n.test.mjs tests/state-machine.test.mjs tests/logger.test.mjs tests/media-source.test.mjs
 ```
 
-`tests/i18n.test.mjs` では以下を検証します。
+主な検証内容は以下の通りです。
 
-- `normalizeLocaleTag`: BCP-47 タグ正規化とパストラバーサル入力の拒否
-- `resolveLocaleCandidates` / `loadLocaleBundle`: 固定言語リストに依存しない任意言語の動的読み込みと `en.json` フォールバック
-- `createTranslator` / `formatMessage`: 翻訳解決・英語フォールバック・プレースホルダー展開
-- 全辞書整合性: `locales/` 内のすべての `*.json` を自動走査し、`locales/en.json`（SSoT）と全リーフキーおよび `{placeholder}` 名が一致することを確認
+- `tests/i18n.test.mjs`: BCP-47 タグ正規化・任意言語の動的読み込み・`en.json` フォールバック・全翻訳辞書のキーおよび `{placeholder}` 完全一致
+- `tests/state-machine.test.mjs`: 再生/書き出しライフサイクル FSM の許可遷移・禁止遷移拒否・キャンセル後の `IDLE` 復帰・`resetToIdle`
+- `tests/logger.test.mjs`: 構造化ロガーの `ENTER`/`SUCCESS`/`FAILURE`/`WARN` フォーマットおよびエラー詳細抽出
+- `tests/media-source.test.mjs`: 無音クロック再生ソースの進行・シーク・終了判定、および `createRenderSnapshot` のディープコピー独立性
 
 ## 外部依存とブラウザ API
 

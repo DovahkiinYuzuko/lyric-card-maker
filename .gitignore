@@ -16,7 +16,6 @@
 # Published root files
 !index.html
 !style.css
-!app.js
 !README.md
 !README.en.md
 !LICENSE.MIT
@@ -24,8 +23,21 @@
 # .gitignores/src.gitignore
 # Published source modules (src/)
 !src/
+!src/main.js
 !src/i18n.js
+!src/logger.js
+!src/state-machine.js
+!src/lrc-parser.js
+!src/layout-engine.js
+!src/canvas-renderer.js
+!src/video-exporter.js
+!src/subtitle-exporter.js
+!src/media-source.js
+!src/ui-controller.js
 # .gitignores/tests.gitignore
 # Published automated tests (tests/)
 !tests/
 !tests/i18n.test.mjs
+!tests/state-machine.test.mjs
+!tests/logger.test.mjs
+!tests/media-source.test.mjs

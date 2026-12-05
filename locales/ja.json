@@ -26,7 +26,8 @@
     "placement": "{position} / {align}",
     "stateIdle": "待機中",
     "statePlaying": "再生中",
-    "stateExporting": "書き出し中"
+    "stateExporting": "書き出し中",
+    "stateCancelling": "中止処理中"
   },
   "preview": {
     "headingHtml": "プレビュー",
@@ -149,7 +150,14 @@
     "sampleLoaded": "見本の歌詞を入れました",
     "srtSaved": "字幕ファイルを保存しました",
     "exoSaved": "AviUtl用ファイルを保存しました",
-    "bgPngSaved": "黒帯画像を保存しました"
+    "bgPngSaved": "黒帯画像を保存しました",
+    "bgImageLoadFailed": "背景画像の読み込みに失敗しました",
+    "audioLoadFailed": "音源ファイルの読み込みに失敗しました",
+    "audioPlayFailed": "音源を再生できませんでした",
+    "lrcLoadFailed": "歌詞ファイルの読み込みに失敗しました",
+    "exportFailed": "動画の書き出しに失敗しました",
+    "bgPngFailed": "黒帯画像の生成に失敗しました",
+    "bootFailed": "アプリの初期化に失敗しました"
   },
   "sample": {
     "lrc": "[ti:Midnight Signal]\n[00:00.00](間奏)\n[00:02.20]夜明け前の窓辺に\n[00:05.00]淡い光がこぼれ落ちて\n[00:08.10]言葉にならない想いが静かに揺れている\n[00:11.60]通り過ぎた季節の欠片を手のひらで確かめた\n[00:15.20]遠い街の灯りが滲んで見えた夜\n[00:18.80]このまま朝まで聴いていたい"

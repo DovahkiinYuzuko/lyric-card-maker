@@ -10,10 +10,19 @@ The project uses native ES Modules with no build step, so the static files at th
 
 | Path | Responsibility |
 | :--- | :--- |
-| `index.html` | Application markup (UI text is bound via `data-i18n*` attributes) |
+| `index.html` | Application markup (UI text bound via `data-i18n*`, loads `src/main.js` as an ES Module) |
 | `style.css` | Application stylesheet |
-| `app.js` | Entry point, rendering, LRC parsing, export, and UI wiring |
+| `src/main.js` | Entry point, module wiring, playback loop, and media load error handling |
 | `src/i18n.js` | Locale candidate resolution, dynamic dictionary loading, English fallback, and DOM application |
+| `src/logger.js` | Structured logger emitting `ENTER`/`SUCCESS`/`FAILURE` and error context |
+| `src/state-machine.js` | Playback and export lifecycle FSM (`IDLE` / `PLAYING` / `EXPORTING_OFFLINE` / `EXPORTING_REALTIME` / `CANCELLING`) |
+| `src/media-source.js` | Common playback source interface (silent clock and `<audio>` wrapper with safe `ObjectURL` lifecycle) |
+| `src/lrc-parser.js` | LRC text parsing and display/SRT timestamp formatters |
+| `src/layout-engine.js` | Style/font/resolution constants, BudouX/`Intl.Segmenter` wrapping, easing, and immutable export snapshots |
+| `src/canvas-renderer.js` | Canvas 2D backdrop, edge-fade band, and scrolling lyric card rendering |
+| `src/video-exporter.js` | Offline WebM encoding via WebCodecs (`mediabunny`) and real-time `MediaRecorder` fallback |
+| `src/subtitle-exporter.js` | SRT, AviUtl EXO binary, and background band PNG generation plus download helper |
+| `src/ui-controller.js` | DOM references, view sync, standard/error notices, export UI lock, and modal/TOC controls |
 | `locales/en.json` | Single Source of Truth (SSoT) and fallback translation dictionary |
 | `locales/<lang>.json` | Language-specific translation dictionaries (e.g., `locales/ja.json`) |
 
@@ -42,15 +51,15 @@ Then open the local URL in your browser:
 Run pure-logic and locale-parity tests with the built-in Node.js test runner:
 
 ```bash
-node --test tests/i18n.test.mjs
+node --test tests/i18n.test.mjs tests/state-machine.test.mjs tests/logger.test.mjs tests/media-source.test.mjs
 ```
 
-`tests/i18n.test.mjs` verifies:
+The test suite verifies:
 
-- `normalizeLocaleTag`: BCP-47 tag normalization and rejection of path-traversal inputs
-- `resolveLocaleCandidates` / `loadLocaleBundle`: dynamic resolution for arbitrary future locales without hardcoded language lists, plus `en.json` fallback
-- `createTranslator` / `formatMessage`: lookup, English fallback, and placeholder interpolation
-- Full locale parity: automatically scans every `*.json` file in `locales/` and confirms exact match of all leaf keys and `{placeholder}` names against `locales/en.json` (SSoT)
+- `tests/i18n.test.mjs`: BCP-47 tag normalization, dynamic loading for arbitrary future locales with `en.json` fallback, and full key/`{placeholder}` parity across all `locales/*.json` files
+- `tests/state-machine.test.mjs`: allowed/disallowed lifecycle FSM transitions, cancel recovery to `IDLE`, and `resetToIdle`
+- `tests/logger.test.mjs`: structured `ENTER`/`SUCCESS`/`FAILURE`/`WARN` formatting and error normalization
+- `tests/media-source.test.mjs`: silent clock playback/seek/end behavior and deep-copy isolation of `createRenderSnapshot`
 
 ## External Dependencies & Browser APIs
 

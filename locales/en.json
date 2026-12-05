@@ -26,7 +26,8 @@
     "placement": "{position} / {align}",
     "stateIdle": "Idle",
     "statePlaying": "Playing",
-    "stateExporting": "Exporting"
+    "stateExporting": "Exporting",
+    "stateCancelling": "Cancelling"
   },
   "preview": {
     "headingHtml": "Preview",
@@ -149,7 +150,14 @@
     "sampleLoaded": "Sample lyrics loaded",
     "srtSaved": "Subtitle file saved",
     "exoSaved": "AviUtl file saved",
-    "bgPngSaved": "Background band image saved"
+    "bgPngSaved": "Background band image saved",
+    "bgImageLoadFailed": "Failed to load background image",
+    "audioLoadFailed": "Failed to load audio file",
+    "audioPlayFailed": "Could not play audio",
+    "lrcLoadFailed": "Failed to load lyrics file",
+    "exportFailed": "Video export failed",
+    "bgPngFailed": "Failed to create background band image",
+    "bootFailed": "Failed to initialize application"
   },
   "sample": {
     "lrc": "[ti:Midnight Signal]\n[00:00.00](Intro)\n[00:02.20]By the window just before dawn\n[00:05.00]Pale light spills across the floor\n[00:08.10]Unspoken thoughts quietly sway in the dark\n[00:11.60]Holding pieces of passing seasons in my palm\n[00:15.20]Distant city lights blur into the night\n[00:18.80]I want to keep listening until morning comes"
