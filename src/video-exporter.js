@@ -4,6 +4,8 @@ import { APP_STATES } from './state-machine.js';
 import { createLogger } from './logger.js';
 
 export const MEDIABUNNY_URL = 'https://cdn.jsdelivr.net/npm/mediabunny@1.66.5/dist/bundles/mediabunny.min.mjs';
+const VP9_SHOW_EXISTING_FRAME_SLOT0 = new Uint8Array([0x88]);
+const VP9_CODEC_STRING = 'vp09.00.41.08';
 const defaultLogger = createLogger('video-exporter');
 
 let mediabunnyPromise = null;
@@ -171,6 +173,292 @@ function precomputeBlocksForSnapshot(octx, snapshot) {
     centerY: b.centerY,
     height: b.height
   }));
+}
+
+async function runParallelWorkerExport({
+  snapshotWithBlocks,
+  bgType,
+  fsm,
+  onProgress,
+  onCancelReady,
+  onComplete,
+  onCanceled,
+  logger,
+  mediabunnyLoader
+}) {
+  const framePlan = buildExportFramePlan(
+    snapshotWithBlocks.cues,
+    snapshotWithBlocks.scrollMs,
+    snapshotWithBlocks.totalDuration,
+    30
+  );
+  const dynamicIndices = [];
+  for (let i = 0; i < framePlan.length; i++) {
+    if (framePlan[i].needsRedraw) dynamicIndices.push(i);
+  }
+  if (dynamicIndices.length < 24) {
+    return 'fallback';
+  }
+
+  const hwCores = (typeof navigator !== 'undefined' && Number.isFinite(navigator.hardwareConcurrency))
+    ? navigator.hardwareConcurrency
+    : 4;
+  const workerCount = Math.min(4, Math.max(2, Math.floor(hwCores / 2)));
+
+  // Split dynamicIndices into balanced contiguous GOP segments
+  const segments = [];
+  const baseSize = Math.floor(dynamicIndices.length / workerCount);
+  let remainder = dynamicIndices.length % workerCount;
+  let offset = 0;
+  for (let w = 0; w < workerCount; w++) {
+    const count = baseSize + (remainder > 0 ? 1 : 0);
+    if (remainder > 0) remainder--;
+    if (count > 0) {
+      segments.push(dynamicIndices.slice(offset, offset + count));
+      offset += count;
+    }
+  }
+  if (segments.length < 2) {
+    return 'fallback';
+  }
+
+  const totalStart = performance.now();
+  const isTransparent = bgType === 'transparent';
+  let aborted = false;
+  const workers = [];
+  const segmentDoneCounts = new Array(segments.length).fill(0);
+
+  const terminateAll = () => {
+    for (const w of workers) {
+      try { w.terminate(); } catch (_e) { /* ignore */ }
+    }
+    workers.length = 0;
+  };
+
+  onCancelReady(() => {
+    if (aborted) return;
+    aborted = true;
+    if (fsm.canTransition(APP_STATES.CANCELLING)) {
+      fsm.transition(APP_STATES.CANCELLING, 'user canceled parallel worker export');
+    }
+    for (const w of workers) {
+      try { w.postMessage({ type: 'cancel' }); } catch (_e) { /* ignore */ }
+    }
+  });
+
+  logger.enter('exportVideoParallelWorkers', {
+    bgType,
+    workers: segments.length,
+    totalFrames: framePlan.length,
+    dynamicFrames: dynamicIndices.length
+  });
+
+  try {
+    // Load MediaBunny in parallel while workers encode
+    const mbPromise = typeof mediabunnyLoader === 'function'
+      ? mediabunnyLoader()
+      : loadMediabunny(logger);
+
+    const segmentPromises = segments.map((indices, segmentIndex) => new Promise((resolve, reject) => {
+      let worker;
+      try {
+        worker = new Worker(new URL('./export-worker.js', import.meta.url), { type: 'module' });
+      } catch (err) {
+        reject(err);
+        return;
+      }
+      workers.push(worker);
+
+      worker.onmessage = (ev) => {
+        const msg = ev && ev.data ? ev.data : null;
+        if (!msg) return;
+        if (msg.type === 'segment-progress') {
+          segmentDoneCounts[segmentIndex] = msg.done;
+          const totalDone = segmentDoneCounts.reduce((a, b) => a + b, 0);
+          const pct = Math.min(90, (totalDone / dynamicIndices.length) * 90);
+          const estTime = (totalDone / dynamicIndices.length) * snapshotWithBlocks.totalDuration;
+          if (!aborted) {
+            onProgress({
+              mode: 'offline',
+              pct,
+              current: estTime,
+              total: snapshotWithBlocks.totalDuration
+            });
+          }
+          return;
+        }
+        if (msg.type === 'segment-complete') {
+          try { worker.terminate(); } catch (_e) { /* ignore */ }
+          resolve(msg);
+          return;
+        }
+        if (msg.type === 'segment-canceled') {
+          try { worker.terminate(); } catch (_e) { /* ignore */ }
+          resolve({ canceled: true });
+          return;
+        }
+        if (msg.type === 'segment-error') {
+          try { worker.terminate(); } catch (_e) { /* ignore */ }
+          reject(new Error(msg.reason || 'Segment encode failed'));
+        }
+      };
+
+      worker.onerror = (err) => {
+        try { worker.terminate(); } catch (_e) { /* ignore */ }
+        reject(new Error(err && err.message ? err.message : 'Parallel worker error'));
+      };
+
+      worker.postMessage({
+        type: 'encode-segment',
+        segmentIndex,
+        indices,
+        framePlan,
+        snapshot: snapshotWithBlocks,
+        bgType
+      });
+    }));
+
+    const [mb, segmentResults] = await Promise.all([mbPromise, Promise.all(segmentPromises)]);
+    terminateAll();
+
+    if (aborted || segmentResults.some((r) => r && r.canceled)) {
+      onCancelReady(null);
+      fsm.resetToIdle('parallel worker export canceled');
+      logger.info('Parallel worker export canceled by user');
+      onCanceled();
+      return 'done';
+    }
+
+    if (!mb || !mb.Output || !mb.BufferTarget || !mb.WebMOutputFormat || !mb.EncodedVideoPacketSource || !mb.EncodedPacket) {
+      onCancelReady(null);
+      return 'fallback';
+    }
+
+    const finStart = performance.now();
+    const encodedByFrame = new Map();
+    let decoderConfig = null;
+    let sumRenderMs = 0;
+    let sumEncodeMs = 0;
+
+    for (const seg of segmentResults) {
+      if (!decoderConfig && seg.decoderConfig) decoderConfig = seg.decoderConfig;
+      if (seg.metrics) {
+        sumRenderMs += seg.metrics.renderMs || 0;
+        sumEncodeMs += seg.metrics.encodeMs || 0;
+      }
+      for (const item of seg.results) {
+        encodedByFrame.set(item.frameIndex, item);
+      }
+    }
+
+    const target = new mb.BufferTarget();
+    const output = new mb.Output({
+      format: new mb.WebMOutputFormat(),
+      target
+    });
+    const packetSource = new mb.EncodedVideoPacketSource('vp9');
+    output.addVideoTrack(packetSource);
+    await output.start();
+
+    const finalDecoderConfig = decoderConfig || {
+      codec: VP9_CODEC_STRING,
+      codedWidth: snapshotWithBlocks.width,
+      codedHeight: snapshotWithBlocks.height
+    };
+
+    for (let i = 0; i < framePlan.length; i++) {
+      if (aborted) {
+        try { packetSource.close(); } catch (_e) { /* ignore */ }
+        onCancelReady(null);
+        fsm.resetToIdle('parallel worker export canceled during mux');
+        onCanceled();
+        return 'done';
+      }
+      const item = framePlan[i];
+      const meta = i === 0 ? { decoderConfig: finalDecoderConfig } : undefined;
+      if (item.needsRedraw) {
+        const rec = encodedByFrame.get(i);
+        const sideData = isTransparent ? { alpha: rec.alphaBytes } : undefined;
+        const packet = new mb.EncodedPacket(
+          rec.rgbBytes,
+          rec.type,
+          item.time,
+          item.duration,
+          undefined,
+          undefined,
+          sideData
+        );
+        await packetSource.add(packet, meta);
+      } else {
+        const sideData = isTransparent ? { alpha: VP9_SHOW_EXISTING_FRAME_SLOT0 } : undefined;
+        const packet = new mb.EncodedPacket(
+          VP9_SHOW_EXISTING_FRAME_SLOT0,
+          'delta',
+          item.time,
+          item.duration,
+          undefined,
+          undefined,
+          sideData
+        );
+        await packetSource.add(packet, meta);
+      }
+    }
+
+    packetSource.close();
+    await output.finalize();
+    const finalizeMs = performance.now() - finStart;
+    const totalMs = performance.now() - totalStart;
+
+    const buffer = target.buffer;
+    if (!buffer || buffer.byteLength === 0) {
+      onCancelReady(null);
+      return 'fallback';
+    }
+
+    onProgress({
+      mode: 'offline',
+      pct: 100,
+      current: snapshotWithBlocks.totalDuration,
+      total: snapshotWithBlocks.totalDuration
+    });
+
+    const blob = new Blob([buffer], { type: 'video/webm' });
+    const suffix = isTransparent ? 'alpha' : 'black';
+    const filename = `${snapshotWithBlocks.title}_${suffix}.webm`;
+    const metrics = {
+      engine: `webcodecs-parallel-gop-x${segments.length}`,
+      bgType,
+      codec: 'vp9',
+      latencyMode: 'realtime',
+      hardwareAcceleration: 'no-preference',
+      workers: segments.length,
+      totalFrames: framePlan.length,
+      renderedFrames: dynamicIndices.length,
+      reusedFrames: framePlan.length - dynamicIndices.length,
+      renderMs: Number(sumRenderMs.toFixed(2)),
+      encodeMs: Number(sumEncodeMs.toFixed(2)),
+      finalizeMs: Number(finalizeMs.toFixed(2)),
+      totalMs: Number(totalMs.toFixed(2)),
+      byteLength: buffer.byteLength
+    };
+    onCancelReady(null);
+    fsm.resetToIdle('parallel worker export completed');
+    logger.success('exportVideoParallelWorkers', { filename, ...metrics });
+    onComplete({ blob, filename, metrics });
+    return 'done';
+  } catch (err) {
+    terminateAll();
+    onCancelReady(null);
+    if (aborted) {
+      fsm.resetToIdle('parallel worker export canceled during error');
+      onCanceled();
+      return 'done';
+    }
+    logger.warn('Parallel GOP worker export failed; falling back to single worker', {
+      reason: err instanceof Error ? err.message : String(err)
+    });
+    return 'fallback';
+  }
 }
 
 function runWorkerExport({
@@ -665,6 +953,20 @@ export async function exportVideo({
     const canUseWorker = typeof OffscreenCanvas === 'function' && (
       typeof workerFactory === 'function' || typeof Worker === 'function'
     );
+    if (canUseWorker && typeof workerFactory !== 'function' && typeof VideoFrame === 'function') {
+      const parallelOutcome = await runParallelWorkerExport({
+        snapshotWithBlocks,
+        bgType,
+        fsm,
+        onProgress,
+        onCancelReady,
+        onComplete,
+        onCanceled,
+        logger,
+        mediabunnyLoader
+      });
+      if (parallelOutcome !== 'fallback') return;
+    }
     if (canUseWorker) {
       const workerOutcome = await runWorkerExport({
         workerFactory,

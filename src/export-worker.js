@@ -570,11 +570,222 @@ async function runWorkerOfflineExport({ snapshot, bgType, mediabunnyUrl }) {
   }
 }
 
+async function runEncodeSegment({ segmentIndex, indices, framePlan, snapshot, bgType }) {
+  aborted = false;
+  const segStart = performance.now();
+  const isTransparent = bgType === 'transparent';
+  const width = snapshot.width;
+  const height = snapshot.height;
+
+  if (typeof OffscreenCanvas !== 'function' || typeof VideoEncoder === 'undefined' || typeof VideoFrame !== 'function') {
+    self.postMessage({ type: 'segment-error', segmentIndex, reason: 'WebCodecs/OffscreenCanvas unavailable' });
+    return;
+  }
+
+  const offCanvas = new OffscreenCanvas(width, height);
+  const octx = offCanvas.getContext('2d', { alpha: isTransparent });
+  if (!octx) {
+    self.postMessage({ type: 'segment-error', segmentIndex, reason: '2D context unavailable' });
+    return;
+  }
+
+  const rgbChunks = [];
+  const alphaChunks = [];
+  let encoderError = null;
+  let rgbDecoderConfig = null;
+
+  const rgbEncoder = new VideoEncoder({
+    output(chunk, meta) {
+      if (!rgbDecoderConfig && meta && meta.decoderConfig) {
+        rgbDecoderConfig = meta.decoderConfig;
+      }
+      const bytes = new Uint8Array(chunk.byteLength);
+      chunk.copyTo(bytes);
+      rgbChunks.push({ bytes, type: chunk.type });
+    },
+    error(err) {
+      encoderError = err;
+    }
+  });
+
+  rgbEncoder.configure({
+    codec: VP9_CODEC_STRING,
+    width,
+    height,
+    bitrate: estimateTargetBitrate(width, height, false),
+    framerate: 30,
+    latencyMode: 'realtime',
+    hardwareAcceleration: 'no-preference'
+  });
+
+  let alphaCanvas = null;
+  let alphaCtx = null;
+  let alphaEncoder = null;
+
+  if (isTransparent) {
+    alphaCanvas = new OffscreenCanvas(width, height);
+    alphaCtx = alphaCanvas.getContext('2d', { alpha: true });
+    if (!alphaCtx) {
+      rgbEncoder.close();
+      self.postMessage({ type: 'segment-error', segmentIndex, reason: 'Alpha context unavailable' });
+      return;
+    }
+    alphaEncoder = new VideoEncoder({
+      output(chunk) {
+        const bytes = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(bytes);
+        alphaChunks.push({ bytes, type: chunk.type });
+      },
+      error(err) {
+        encoderError = err;
+      }
+    });
+    alphaEncoder.configure({
+      codec: VP9_CODEC_STRING,
+      width,
+      height,
+      bitrate: estimateTargetBitrate(width, height, true),
+      framerate: 30,
+      latencyMode: 'realtime',
+      hardwareAcceleration: 'no-preference'
+    });
+  }
+
+  let renderMs = 0;
+  let encodeMs = 0;
+  let lastKeyFrameTime = -Infinity;
+
+  try {
+    for (let k = 0; k < indices.length; k++) {
+      if (aborted || encoderError) break;
+      const frameIdx = indices[k];
+      const item = framePlan[frameIdx];
+
+      const rStart = performance.now();
+      renderLyricCardToContext(octx, width, height, item.time, bgType, snapshot);
+      if (isTransparent) {
+        extractAlphaToOpaqueGrayscale(alphaCtx, offCanvas, width, height);
+      }
+      renderMs += performance.now() - rStart;
+
+      const nextIsStatic = (frameIdx + 1 < framePlan.length) && !framePlan[frameIdx + 1].needsRedraw;
+      const needPeriodicKey = (item.time - lastKeyFrameTime) >= 2.0;
+      const keyFrame = (k === 0) || nextIsStatic || needPeriodicKey;
+      if (keyFrame) {
+        lastKeyFrameTime = item.time;
+      }
+
+      const eStart = performance.now();
+      await waitForEncoderQueueRoom(rgbEncoder, 6);
+      if (alphaEncoder) {
+        await waitForEncoderQueueRoom(alphaEncoder, 6);
+      }
+      if (aborted || encoderError) break;
+
+      const tsUs = Math.round(item.time * 1e6);
+      const durUs = Math.round(item.duration * 1e6);
+
+      const rgbFrame = new VideoFrame(offCanvas, { timestamp: tsUs, duration: durUs });
+      rgbEncoder.encode(rgbFrame, { keyFrame });
+      rgbFrame.close();
+
+      if (alphaEncoder) {
+        const alphaFrame = new VideoFrame(alphaCanvas, { timestamp: tsUs, duration: durUs });
+        alphaEncoder.encode(alphaFrame, { keyFrame });
+        alphaFrame.close();
+      }
+      encodeMs += performance.now() - eStart;
+
+      if (k === indices.length - 1 || k % 4 === 0) {
+        self.postMessage({
+          type: 'segment-progress',
+          segmentIndex,
+          done: k + 1,
+          total: indices.length
+        });
+      }
+    }
+
+    if (aborted) {
+      try { if (rgbEncoder.state !== 'closed') rgbEncoder.close(); } catch (_e) { /* ignore */ }
+      if (alphaEncoder) { try { if (alphaEncoder.state !== 'closed') alphaEncoder.close(); } catch (_e) { /* ignore */ } }
+      self.postMessage({ type: 'segment-canceled', segmentIndex });
+      return;
+    }
+
+    if (encoderError) throw encoderError;
+
+    const flushStart = performance.now();
+    await rgbEncoder.flush();
+    if (alphaEncoder) {
+      await alphaEncoder.flush();
+    }
+    encodeMs += performance.now() - flushStart;
+    rgbEncoder.close();
+    if (alphaEncoder) alphaEncoder.close();
+
+    if (encoderError) throw encoderError;
+    if (rgbChunks.length !== indices.length) {
+      throw new Error(`Segment ${segmentIndex} RGB chunk mismatch`);
+    }
+    if (isTransparent && alphaChunks.length !== indices.length) {
+      throw new Error(`Segment ${segmentIndex} Alpha chunk mismatch`);
+    }
+
+    const transferables = [];
+    const results = new Array(indices.length);
+    for (let k = 0; k < indices.length; k++) {
+      const rgbBytes = rgbChunks[k].bytes;
+      transferables.push(rgbBytes.buffer);
+      let alphaBytes = null;
+      if (isTransparent) {
+        alphaBytes = alphaChunks[k].bytes;
+        transferables.push(alphaBytes.buffer);
+      }
+      results[k] = {
+        frameIndex: indices[k],
+        type: rgbChunks[k].type,
+        rgbBytes,
+        alphaBytes
+      };
+    }
+
+    self.postMessage(
+      {
+        type: 'segment-complete',
+        segmentIndex,
+        results,
+        decoderConfig: rgbDecoderConfig,
+        metrics: {
+          renderMs: Number(renderMs.toFixed(2)),
+          encodeMs: Number(encodeMs.toFixed(2)),
+          totalMs: Number((performance.now() - segStart).toFixed(2))
+        }
+      },
+      transferables
+    );
+  } catch (err) {
+    try { if (rgbEncoder.state !== 'closed') rgbEncoder.close(); } catch (_e) { /* ignore */ }
+    if (alphaEncoder) { try { if (alphaEncoder.state !== 'closed') alphaEncoder.close(); } catch (_e) { /* ignore */ } }
+    self.postMessage({
+      type: 'segment-error',
+      segmentIndex,
+      reason: err instanceof Error ? err.message : String(err)
+    });
+  } finally {
+    clearRendererCaches();
+  }
+}
+
 self.onmessage = (ev) => {
   const msg = ev && ev.data ? ev.data : null;
   if (!msg) return;
   if (msg.type === 'cancel') {
     aborted = true;
+    return;
+  }
+  if (msg.type === 'encode-segment') {
+    runEncodeSegment(msg);
     return;
   }
   if (msg.type === 'start') {
