@@ -1,5 +1,5 @@
 import { formatSrtTime } from './lrc-parser.js';
-import { getFontOption } from './layout-engine.js';
+import { getFontOption, computeTextPlacement, wrapTextLines } from './layout-engine.js';
 import { drawFadeBand } from './canvas-renderer.js';
 import { createLogger } from './logger.js';
 
@@ -21,16 +21,32 @@ const CP932 = Object.freeze({
   fadeOut: [131, 65, 131, 69, 131, 103]
 });
 
-export function buildSrt(cues) {
+function resolveWrappedCueText(text, snapshot, measureCtx) {
+  const raw = String(text || '');
+  if (!measureCtx || !snapshot) return raw;
+  const { maxTextW } = computeTextPlacement(snapshot);
+  return wrapTextLines(measureCtx, raw, maxTextW).join('\n');
+}
+
+export function buildSrt(cues, { snapshot, measureCtx } = {}) {
   return cues
-    .map((c, idx) => `${idx + 1}\r\n${formatSrtTime(c.start)} --> ${formatSrtTime(c.end)}\r\n${c.text}\r\n`)
+    .map((c, idx) => {
+      const wrappedText = resolveWrappedCueText(c.text, snapshot, measureCtx).replace(/\r?\n/g, '\r\n');
+      return `${idx + 1}\r\n${formatSrtTime(c.start)} --> ${formatSrtTime(c.end)}\r\n${wrappedText}\r\n`;
+    })
     .join('\r\n');
 }
 
 export function encodeAviUtlTextHex(str) {
   const normalized = String(str || '').replace(/\r?\n/g, '\r\n');
   let hex = '';
-  const maxChars = Math.min(normalized.length, 1024);
+  let maxChars = Math.min(normalized.length, 1024);
+  if (maxChars === 1024 && normalized.length > 1024) {
+    const lastCode = normalized.charCodeAt(1023);
+    if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
+      maxChars = 1023;
+    }
+  }
   for (let i = 0; i < maxChars; i++) {
     const code = normalized.charCodeAt(i);
     hex += (code & 0xff).toString(16).padStart(2, '0') + ((code >> 8) & 0xff).toString(16).padStart(2, '0');
@@ -38,7 +54,7 @@ export function encodeAviUtlTextHex(str) {
   return hex.padEnd(4096, '0');
 }
 
-export function buildExoBytes(snapshot) {
+export function buildExoBytes(snapshot, { measureCtx } = {}) {
   const bytes = [];
   const pushAscii = (s) => {
     for (let i = 0; i < s.length; i++) bytes.push(s.charCodeAt(i) & 0x7f);
@@ -56,25 +72,17 @@ export function buildExoBytes(snapshot) {
   const fps = 30;
   const totalFrames = Math.max(1, Math.ceil(snapshot.totalDuration * fps));
   const fontCfg = getFontOption(snapshot.fontKey);
-  const bandW = Math.round(snapshot.width * (snapshot.bandWidthPct / 100));
-  let posX;
-  if (snapshot.position === 'left') {
-    posX = snapshot.textAlign === 'left'
-      ? -(snapshot.width / 2) + snapshot.marginX
-      : -(snapshot.width / 2) + Math.max(snapshot.marginX + 100, bandW - snapshot.marginX * 0.85);
-  } else {
-    posX = snapshot.textAlign === 'right'
-      ? (snapshot.width / 2) - snapshot.marginX
-      : (snapshot.width / 2) - bandW + snapshot.marginX * 0.85;
-  }
-  const posY = (snapshot.height * (snapshot.focusYPct / 100)) - (snapshot.height / 2);
-  const exoAlign = snapshot.textAlign === 'left' ? 3 : 5;
+  const placement = computeTextPlacement(snapshot);
+  const posX = placement.exoPosX;
+  const posY = placement.exoPosY;
+  const exoAlign = placement.exoAlign;
 
   pushAscii(`[exedit]\r\nwidth=${snapshot.width}\r\nheight=${snapshot.height}\r\nrate=${fps}\r\nscale=1\r\nlength=${totalFrames}\r\naudio_rate=44100\r\naudio_ch=2\r\n`);
 
   snapshot.cues.forEach((c, idx) => {
     const startFrame = Math.max(1, Math.round(c.start * fps) + 1);
     const endFrame = Math.max(startFrame, Math.round(c.end * fps));
+    const wrappedText = resolveWrappedCueText(c.text, snapshot, measureCtx);
     pushAscii(`[${idx}]\r\nstart=${startFrame}\r\nend=${endFrame}\r\nlayer=1\r\noverlay=1\r\ncamera=0\r\n`);
 
     pushAscii(`[${idx}.0]\r\n_name=`);
@@ -88,7 +96,7 @@ export function buildExoBytes(snapshot) {
     pushAscii(`B=0\r\nI=0\r\ntype=0\r\nautoadjust=0\r\nsoft=1\r\nmonospace=0\r\nalign=${exoAlign}\r\nspacing_x=0\r\nspacing_y=0\r\nprecision=1\r\ncolor=ffffff\r\ncolor2=000000\r\nfont=`);
     pushBytes(fontCfg.cp932);
     pushCrlf();
-    pushAscii(`text=${encodeAviUtlTextHex(c.text)}\r\n`);
+    pushAscii(`text=${encodeAviUtlTextHex(wrappedText)}\r\n`);
 
     pushAscii(`[${idx}.1]\r\n_name=`);
     pushBytes(CP932.fade);

@@ -17,11 +17,11 @@
 | `src/logger.js` | 主要処理の入口/出口・`SUCCESS`/`FAILURE`・詳細コンテキストの構造化ロガー |
 | `src/state-machine.js` | 再生/書き出しライフサイクル FSM（`IDLE` / `PLAYING` / `EXPORTING_OFFLINE` / `EXPORTING_REALTIME` / `CANCELLING`） |
 | `src/media-source.js` | 再生ソース共通インターフェース（無音クロックおよび `<audio>` 要素ラップ・`ObjectURL` 管理） |
-| `src/lrc-parser.js` | LRC 歌詞テキスト解析および表示・SRT 時刻フォーマット |
-| `src/layout-engine.js` | スタイル/書体/解像度定数、BudouX/`Intl.Segmenter` 文節折り返し、イージング、書き出し用スナップショット固定 |
-| `src/canvas-renderer.js` | Canvas 2D 背景・端フェード黒帯・縦スクロール歌詞カード描画 |
+| `src/lrc-parser.js` | LRC バイト列の UTF-8 / Shift_JIS 自動判別デコード、2 パス解析（同時刻結合・空行間奏対応）、および表示・SRT 時刻フォーマット |
+| `src/layout-engine.js` | スタイル/書体/解像度定数、BudouX/`Intl.Segmenter` 文節折り返し、Canvas/EXO 共通座標計算、間奏対応タイミング計算、書き出し用スナップショット固定 |
+| `src/canvas-renderer.js` | Canvas 2D 背景・端フェード黒帯・縦スクロール歌詞カード描画（間奏ハイライト減衰対応） |
 | `src/video-exporter.js` | WebCodecs（mediabunny）オフライン書き出しおよび `MediaRecorder` リアルタイムフォールバック |
-| `src/subtitle-exporter.js` | SRT・AviUtl EXO バイナリ・黒帯 PNG 生成およびダウンロード補助 |
+| `src/subtitle-exporter.js` | 文節折り返し反映 SRT・AviUtl EXO バイナリ（サロゲートペア保護）・黒帯 PNG 生成およびダウンロード補助 |
 | `src/ui-controller.js` | DOM 参照収集・表示同期・通常/エラー通知・書き出し中 UI 一括ロック・モーダル/目次制御 |
 | `locales/en.json` | 翻訳辞書の Single Source of Truth（SSoT）兼フォールバック辞書 |
 | `locales/<lang>.json` | 各言語の翻訳辞書（例: `locales/ja.json`） |
@@ -51,7 +51,7 @@ npx serve .
 Node.js 標準のテストランナーで純粋ロジックおよび `locales/` 配下の全辞書整合性を検証できます。
 
 ```bash
-node --test tests/i18n.test.mjs tests/state-machine.test.mjs tests/logger.test.mjs tests/media-source.test.mjs
+node --test tests
 ```
 
 主な検証内容は以下の通りです。
@@ -60,6 +60,10 @@ node --test tests/i18n.test.mjs tests/state-machine.test.mjs tests/logger.test.m
 - `tests/state-machine.test.mjs`: 再生/書き出しライフサイクル FSM の許可遷移・禁止遷移拒否・キャンセル後の `IDLE` 復帰・`resetToIdle`
 - `tests/logger.test.mjs`: 構造化ロガーの `ENTER`/`SUCCESS`/`FAILURE`/`WARN` フォーマットおよびエラー詳細抽出
 - `tests/media-source.test.mjs`: 無音クロック再生ソースの進行・シーク・終了判定、および `createRenderSnapshot` のディープコピー独立性
+- `tests/lrc-parser.test.mjs`: 末尾 `[offset]` の全行適用・同時刻複数行の `\n` 結合・空行による間奏区切り・UTF-8 / Shift_JIS（CP932）自動判別デコード
+- `tests/layout-engine.test.mjs`: `computeTextPlacement` による Canvas / AviUtl EXO 座標の 4 パターン一致、`getCueTiming` の間奏ハイライト減衰とアンカー保持、`wrapTextLines` の文節折り返し
+- `tests/subtitle-exporter.test.mjs`: 折り返し改行と間奏時刻の SRT / EXO 反映、EXO 座標一致、`encodeAviUtlTextHex` のサロゲートペア境界保護
+- `tests/canvas-renderer.test.mjs`: 間奏中のアクティブ行 `-1` 返却、ハイライト減衰、スクロール位置維持
 
 ## 外部依存とブラウザ API
 

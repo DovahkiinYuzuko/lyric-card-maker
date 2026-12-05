@@ -1,8 +1,8 @@
 import { resolveLocaleCandidates, loadLocaleBundle, applyI18nToDocument } from './i18n.js';
 import { createLogger } from './logger.js';
 import { APP_STATES, createLifecycleFsm } from './state-machine.js';
-import { parseLrc, formatTimeShort } from './lrc-parser.js';
-import { DEFAULT_STYLE, initBudouX, createRenderSnapshot } from './layout-engine.js';
+import { parseLrc, decodeLrcBytes, formatTimeShort } from './lrc-parser.js';
+import { DEFAULT_STYLE, getFontOption, initBudouX, createRenderSnapshot } from './layout-engine.js';
 import { renderLyricCardToContext } from './canvas-renderer.js';
 import { exportVideo } from './video-exporter.js';
 import { buildSrt, buildExoBytes, exportBackgroundBandPng, triggerDownload } from './subtitle-exporter.js';
@@ -290,18 +290,19 @@ function readLrcFile(file) {
   log.enter('readLrcFile', { name: file.name, size: file.size });
   const reader = new FileReader();
   reader.onload = () => {
-    state.lrcText = String(reader.result || '');
+    const { text, encoding } = decodeLrcBytes(reader.result);
+    state.lrcText = text;
     el.lrcInput.value = state.lrcText;
     rebuildFromLrc();
     seekTo(state.cues[0] ? state.cues[0].start + 0.02 : 0);
-    log.success('readLrcFile', { name: file.name, cues: state.cues.length });
+    log.success('readLrcFile', { name: file.name, encoding, cues: state.cues.length });
     ui.showNotice(t('notice.lrcLoaded'));
   };
   reader.onerror = () => {
     log.failure('readLrcFile', reader.error || new Error('FileReader failed'), { name: file.name });
     ui.showNotice(t('notice.lrcLoadFailed'), { isError: true });
   };
-  reader.readAsText(file, 'utf-8');
+  reader.readAsArrayBuffer(file);
 }
 
 function applyCustomResolution() {
@@ -570,6 +571,16 @@ function bindEvents() {
     if (state.cancelExportFn) state.cancelExportFn();
   });
 
+  const createSubtitleMeasureContext = (snapshot) => {
+    const measureCanvas = document.createElement('canvas');
+    const measureCtx = measureCanvas.getContext('2d');
+    if (measureCtx) {
+      const fontCfg = getFontOption(snapshot.fontKey);
+      measureCtx.font = `700 ${Math.round(snapshot.fontSize * 1.12)}px ${fontCfg.css}`;
+    }
+    return measureCtx;
+  };
+
   const handleExportSrt = () => {
     if (fsm.isLocked()) return;
     if (state.cues.length === 0) {
@@ -577,7 +588,8 @@ function bindEvents() {
       return;
     }
     const snapshot = createRenderSnapshot(state);
-    const blob = new Blob([buildSrt(snapshot.cues)], { type: 'text/plain;charset=utf-8' });
+    const measureCtx = createSubtitleMeasureContext(snapshot);
+    const blob = new Blob([buildSrt(snapshot.cues, { snapshot, measureCtx })], { type: 'text/plain;charset=utf-8' });
     triggerDownload(blob, `${snapshot.title}.srt`);
     log.success('exportSrt', { title: snapshot.title, cues: snapshot.cues.length });
     ui.showNotice(t('notice.srtSaved'));
@@ -593,7 +605,8 @@ function bindEvents() {
       return;
     }
     const snapshot = createRenderSnapshot(state);
-    const blob = new Blob([buildExoBytes(snapshot)], { type: 'application/octet-stream' });
+    const measureCtx = createSubtitleMeasureContext(snapshot);
+    const blob = new Blob([buildExoBytes(snapshot, { measureCtx })], { type: 'application/octet-stream' });
     triggerDownload(blob, `${snapshot.title}_aviutl.exo`);
     log.success('exportExo', { title: snapshot.title, cues: snapshot.cues.length });
     ui.showNotice(t('notice.exoSaved'));

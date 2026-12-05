@@ -41,3 +41,7 @@
 !tests/state-machine.test.mjs
 !tests/logger.test.mjs
 !tests/media-source.test.mjs
+!tests/lrc-parser.test.mjs
+!tests/layout-engine.test.mjs
+!tests/subtitle-exporter.test.mjs
+!tests/canvas-renderer.test.mjs

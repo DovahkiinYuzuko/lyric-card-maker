@@ -1,4 +1,4 @@
-import { getFontOption, wrapTextLines, getCueTiming } from './layout-engine.js';
+import { getFontOption, wrapTextLines, computeTextPlacement, getCueTiming } from './layout-engine.js';
 
 export function drawFadeBand(targetCtx, w, h, style) {
   const bandW = Math.round(w * (style.bandWidthPct / 100));
@@ -88,8 +88,16 @@ export function renderLyricCardToContext(targetCtx, w, h, t, bgType, renderConfi
   if (!cues || cues.length === 0) return -1;
 
   const fontCfg = getFontOption(renderConfig.fontKey);
-  const bandW = Math.round(w * (renderConfig.bandWidthPct / 100));
-  const maxTextW = Math.max(140, bandW - renderConfig.marginX * 1.6);
+  const placement = computeTextPlacement({
+    width: w,
+    height: h,
+    bandWidthPct: renderConfig.bandWidthPct,
+    position: renderConfig.position,
+    textAlign: renderConfig.textAlign,
+    marginX: renderConfig.marginX,
+    focusYPct: renderConfig.focusYPct
+  });
+  const maxTextW = placement.maxTextW;
   const baseSize = renderConfig.fontSize;
   const activeScale = 1.12;
   const lineHeight = baseSize * 1.38;
@@ -110,44 +118,36 @@ export function renderLyricCardToContext(targetCtx, w, h, t, bgType, renderConfi
     cursorY += blockH + renderConfig.lineGap;
   }
 
-  const { activeIndex, progress } = getCueTiming(cues, renderConfig.scrollMs, t);
+  const {
+    activeIndex,
+    anchorIndex,
+    scrollFromIndex,
+    prevHighlightIndex,
+    progress,
+    fadeOutProgress
+  } = getCueTiming(cues, renderConfig.scrollMs, t);
 
   let scrollY;
-  if (activeIndex <= 0) {
-    scrollY = blocks[0].centerY;
-  } else {
-    const prevY = blocks[activeIndex - 1].centerY;
-    const curY = blocks[activeIndex].centerY;
+  if (activeIndex >= 0 && scrollFromIndex !== anchorIndex) {
+    const prevY = blocks[scrollFromIndex].centerY;
+    const curY = blocks[anchorIndex].centerY;
     scrollY = prevY + (curY - prevY) * progress;
+  } else {
+    const safeAnchor = Math.max(0, Math.min(blocks.length - 1, anchorIndex));
+    scrollY = blocks[safeAnchor].centerY;
   }
 
-  const focusY = h * (renderConfig.focusYPct / 100);
+  const focusY = placement.focusY;
   const topFadeZone = h * 0.14;
   const bottomFadeZone = h * 0.16;
-
-  let textX;
-  let align;
-  if (renderConfig.position === 'left') {
-    if (renderConfig.textAlign === 'left') {
-      align = 'left';
-      textX = renderConfig.marginX;
-    } else {
-      align = 'right';
-      textX = Math.max(renderConfig.marginX + 100, bandW - renderConfig.marginX * 0.85);
-    }
-  } else {
-    if (renderConfig.textAlign === 'right') {
-      align = 'right';
-      textX = w - renderConfig.marginX;
-    } else {
-      align = 'left';
-      textX = Math.min(w - renderConfig.marginX - 100, w - bandW + renderConfig.marginX * 0.85);
-    }
-  }
+  const textX = placement.textX;
+  const align = placement.align;
 
   targetCtx.save();
   targetCtx.textAlign = align;
   targetCtx.textBaseline = 'middle';
+
+  const hasStartedFirstCue = t >= cues[0].start;
 
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i];
@@ -160,11 +160,15 @@ export function renderLyricCardToContext(targetCtx, w, h, t, bgType, renderConfi
     let emphasis = 0;
     if (i === activeIndex) {
       emphasis = progress;
-    } else if (i === activeIndex - 1 && progress < 1) {
+    } else if (activeIndex >= 0 && i === prevHighlightIndex && progress < 1) {
       emphasis = 1 - progress;
+    } else if (activeIndex < 0 && i === prevHighlightIndex && fadeOutProgress < 1) {
+      emphasis = 1 - fadeOutProgress;
     }
 
-    const isPast = activeIndex >= 0 && i < activeIndex;
+    const isPast = activeIndex >= 0
+      ? i < activeIndex
+      : (hasStartedFirstCue && i <= anchorIndex);
     const baseAlpha = isPast ? 0.34 : 0.48;
     const lineAlpha = baseAlpha + (1 - baseAlpha) * emphasis;
 

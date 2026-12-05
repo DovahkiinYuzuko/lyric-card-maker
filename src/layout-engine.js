@@ -144,21 +144,119 @@ export function easeOutCubic(x) {
   return 1 - Math.pow(1 - t, 3);
 }
 
+export function computeTextPlacement({
+  width,
+  height,
+  bandWidthPct,
+  position,
+  textAlign,
+  marginX,
+  focusYPct
+}) {
+  const bandW = Math.round(width * (bandWidthPct / 100));
+  const maxTextW = Math.max(140, bandW - marginX * 1.6);
+
+  let textX;
+  let align;
+  if (position === 'left') {
+    if (textAlign === 'left') {
+      align = 'left';
+      textX = marginX;
+    } else {
+      align = 'right';
+      textX = Math.max(marginX + 100, bandW - marginX * 0.85);
+    }
+  } else {
+    if (textAlign === 'right') {
+      align = 'right';
+      textX = width - marginX;
+    } else {
+      align = 'left';
+      textX = Math.min(width - marginX - 100, width - bandW + marginX * 0.85);
+    }
+  }
+
+  const focusY = height * (focusYPct / 100);
+  const exoPosX = textX - (width / 2);
+  const exoPosY = focusY - (height / 2);
+  const exoAlign = align === 'left' ? 3 : 5;
+
+  return Object.freeze({
+    bandW,
+    maxTextW,
+    align,
+    textX,
+    focusY,
+    exoPosX,
+    exoPosY,
+    exoAlign
+  });
+}
+
 export function getCueTiming(cues, scrollMs, t) {
-  if (!cues || cues.length === 0) return { activeIndex: -1, progress: 1 };
-  let activeIndex = -1;
+  if (!cues || cues.length === 0) {
+    return {
+      activeIndex: -1,
+      anchorIndex: -1,
+      scrollFromIndex: -1,
+      prevHighlightIndex: -1,
+      progress: 1,
+      fadeOutProgress: 0
+    };
+  }
+
+  let lastStarted = -1;
   for (let i = 0; i < cues.length; i++) {
     if (t >= cues[i].start) {
-      activeIndex = i;
+      lastStarted = i;
     } else {
       break;
     }
   }
-  if (activeIndex < 0) return { activeIndex: -1, progress: 1 };
-  const elapsed = t - cues[activeIndex].start;
+
+  if (lastStarted < 0) {
+    return {
+      activeIndex: -1,
+      anchorIndex: 0,
+      scrollFromIndex: 0,
+      prevHighlightIndex: -1,
+      progress: 1,
+      fadeOutProgress: 0
+    };
+  }
+
+  const cur = cues[lastStarted];
   const durSec = Math.max(0.05, scrollMs / 1000);
+  const hasExplicitEnd = Number.isFinite(cur.end);
+
+  if (hasExplicitEnd && t >= cur.end) {
+    const sinceEnd = t - cur.end;
+    const fadeOutProgress = easeOutCubic(sinceEnd / durSec);
+    return {
+      activeIndex: -1,
+      anchorIndex: lastStarted,
+      scrollFromIndex: lastStarted,
+      prevHighlightIndex: fadeOutProgress < 1 ? lastStarted : -1,
+      progress: 1,
+      fadeOutProgress
+    };
+  }
+
+  const elapsed = t - cur.start;
   const progress = easeOutCubic(elapsed / durSec);
-  return { activeIndex, progress };
+  const prevCue = lastStarted > 0 ? cues[lastStarted - 1] : null;
+  const contiguousFromPrev = prevCue
+    ? (!Number.isFinite(prevCue.end) || (cur.start - prevCue.end) <= 0.001)
+    : false;
+
+  return {
+    activeIndex: lastStarted,
+    anchorIndex: lastStarted,
+    scrollFromIndex: lastStarted > 0 ? lastStarted - 1 : 0,
+    prevHighlightIndex: contiguousFromPrev ? lastStarted - 1 : -1,
+    progress,
+    fadeOutProgress: 0
+  };
 }
 
 export function createRenderSnapshot(state) {

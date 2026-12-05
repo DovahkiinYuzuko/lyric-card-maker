@@ -1,0 +1,95 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { DEFAULT_STYLE, computeTextPlacement } from '../src/layout-engine.js';
+import { buildSrt, encodeAviUtlTextHex, buildExoBytes } from '../src/subtitle-exporter.js';
+
+function decodeAviUtlHexToString(hex) {
+  const units = [];
+  for (let i = 0; i < hex.length; i += 4) {
+    const lo = parseInt(hex.slice(i, i + 2), 16);
+    const hi = parseInt(hex.slice(i + 2, i + 4), 16);
+    const code = lo | (hi << 8);
+    if (code === 0) break;
+    units.push(code);
+  }
+  return String.fromCharCode(...units);
+}
+
+test('encodeAviUtlTextHex pads to 4096 hex chars and never splits a surrogate pair at the 1024-unit boundary', () => {
+  const shortHex = encodeAviUtlTextHex('A\nB');
+  assert.equal(shortHex.length, 4096);
+  assert.equal(decodeAviUtlHexToString(shortHex), 'A\r\nB');
+
+  // 1023 BMP chars + 1 surrogate pair emoji (2 UTF-16 units -> index 1023 is high surrogate, 1024 is low)
+  const boundaryInput = 'a'.repeat(1023) + '🎵';
+  const hex = encodeAviUtlTextHex(boundaryInput);
+  assert.equal(hex.length, 4096);
+
+  const decoded = decodeAviUtlHexToString(hex);
+  assert.equal(decoded.length, 1023);
+  assert.equal(decoded, 'a'.repeat(1023));
+  // Ensure no lone high surrogate at end
+  const lastCode = decoded.charCodeAt(decoded.length - 1);
+  assert.ok(lastCode < 0xd800 || lastCode > 0xdbff);
+});
+
+test('buildSrt reflects instrumental break end times and wrapped text when measureCtx is provided', () => {
+  const snapshot = {
+    ...DEFAULT_STYLE,
+    width: 1920,
+    height: 1080,
+    bandWidthPct: 25, // bandW=480, maxTextW=Math.max(140, 480 - 89.6)=390.4
+    marginX: 56
+  };
+  const measureCtx = {
+    measureText: (s) => ({ width: [...String(s)].length * 40 }) // 9 chars = 360px <= 390.4, 10 chars = 400px > 390.4
+  };
+  const cues = [
+    { id: 1, start: 1.0, end: 4.5, text: 'あいうえおかきくけこさしす' },
+    { id: 2, start: 10.0, end: 13.0, text: '短い行' }
+  ];
+
+  const srt = buildSrt(cues, { snapshot, measureCtx });
+  assert.match(srt, /00:00:01,000 --> 00:00:04,500/);
+  assert.match(srt, /00:00:10,000 --> 00:00:13,000/);
+  // First cue should be wrapped across multiple lines
+  const blocks = srt.trim().split('\r\n\r\n');
+  assert.equal(blocks.length, 2);
+  const firstCueLines = blocks[0].split('\r\n').slice(2);
+  assert.ok(firstCueLines.length >= 2, `Expected wrapped lines in SRT, got: ${JSON.stringify(firstCueLines)}`);
+});
+
+test('buildExoBytes uses shared computeTextPlacement coordinates and wrapped text', () => {
+  const snapshot = {
+    ...DEFAULT_STYLE,
+    width: 1920,
+    height: 1080,
+    position: 'right',
+    textAlign: 'left',
+    bandWidthPct: 5,
+    marginX: 120,
+    focusYPct: 42,
+    totalDuration: 15.0,
+    cues: [
+      { id: 1, start: 1.0, end: 4.0, text: 'あいうえおかきくけこ' }
+    ]
+  };
+  const expectedPlacement = computeTextPlacement(snapshot);
+  const measureCtx = {
+    measureText: (s) => ({ width: [...String(s)].length * 30 }) // maxTextW=140 -> 4 chars=120px
+  };
+
+  const bytes = buildExoBytes(snapshot, { measureCtx });
+  const asciiView = Buffer.from(bytes).toString('latin1');
+
+  assert.match(asciiView, new RegExp(`X=${expectedPlacement.exoPosX.toFixed(1)}\\r\\n`));
+  assert.match(asciiView, new RegExp(`Y=${expectedPlacement.exoPosY.toFixed(1)}\\r\\n`));
+  assert.match(asciiView, new RegExp(`align=${expectedPlacement.exoAlign}\\r\\n`));
+  assert.match(asciiView, /start=31\r\nend=120\r\n/);
+
+  const textMatch = asciiView.match(/text=([0-9a-f]{4096})\r\n/);
+  assert.ok(textMatch, 'Expected 4096-char hex text field in EXO');
+  const decodedText = decodeAviUtlHexToString(textMatch[1]);
+  assert.ok(decodedText.includes('\r\n'), `Expected wrapped CRLF text in EXO, got: ${JSON.stringify(decodedText)}`);
+});

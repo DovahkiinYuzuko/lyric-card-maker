@@ -17,11 +17,11 @@ The project uses native ES Modules with no build step, so the static files at th
 | `src/logger.js` | Structured logger emitting `ENTER`/`SUCCESS`/`FAILURE` and error context |
 | `src/state-machine.js` | Playback and export lifecycle FSM (`IDLE` / `PLAYING` / `EXPORTING_OFFLINE` / `EXPORTING_REALTIME` / `CANCELLING`) |
 | `src/media-source.js` | Common playback source interface (silent clock and `<audio>` wrapper with safe `ObjectURL` lifecycle) |
-| `src/lrc-parser.js` | LRC text parsing and display/SRT timestamp formatters |
-| `src/layout-engine.js` | Style/font/resolution constants, BudouX/`Intl.Segmenter` wrapping, easing, and immutable export snapshots |
-| `src/canvas-renderer.js` | Canvas 2D backdrop, edge-fade band, and scrolling lyric card rendering |
+| `src/lrc-parser.js` | LRC UTF-8 / Shift_JIS auto-decoding, two-pass parsing (same-timestamp merge and empty-line breaks), and display/SRT timestamp formatters |
+| `src/layout-engine.js` | Style/font/resolution constants, BudouX/`Intl.Segmenter` wrapping, shared Canvas/EXO placement, break-aware cue timing, and immutable export snapshots |
+| `src/canvas-renderer.js` | Canvas 2D backdrop, edge-fade band, and scrolling lyric card rendering with instrumental break fade-out |
 | `src/video-exporter.js` | Offline WebM encoding via WebCodecs (`mediabunny`) and real-time `MediaRecorder` fallback |
-| `src/subtitle-exporter.js` | SRT, AviUtl EXO binary, and background band PNG generation plus download helper |
+| `src/subtitle-exporter.js` | Wrapped SRT, AviUtl EXO binary (surrogate-pair safe), and background band PNG generation plus download helper |
 | `src/ui-controller.js` | DOM references, view sync, standard/error notices, export UI lock, and modal/TOC controls |
 | `locales/en.json` | Single Source of Truth (SSoT) and fallback translation dictionary |
 | `locales/<lang>.json` | Language-specific translation dictionaries (e.g., `locales/ja.json`) |
@@ -51,7 +51,7 @@ Then open the local URL in your browser:
 Run pure-logic and locale-parity tests with the built-in Node.js test runner:
 
 ```bash
-node --test tests/i18n.test.mjs tests/state-machine.test.mjs tests/logger.test.mjs tests/media-source.test.mjs
+node --test tests
 ```
 
 The test suite verifies:
@@ -60,6 +60,10 @@ The test suite verifies:
 - `tests/state-machine.test.mjs`: allowed/disallowed lifecycle FSM transitions, cancel recovery to `IDLE`, and `resetToIdle`
 - `tests/logger.test.mjs`: structured `ENTER`/`SUCCESS`/`FAILURE`/`WARN` formatting and error normalization
 - `tests/media-source.test.mjs`: silent clock playback/seek/end behavior and deep-copy isolation of `createRenderSnapshot`
+- `tests/lrc-parser.test.mjs`: position-independent `[offset]` application, same-timestamp `\n` merging, empty timestamp instrumental breaks, and UTF-8 / Shift_JIS (CP932) fallback decoding
+- `tests/layout-engine.test.mjs`: Canvas / AviUtl EXO coordinate parity across all 4 placement modes in `computeTextPlacement`, instrumental break fade-out and anchor retention in `getCueTiming`, and phrase wrapping in `wrapTextLines`
+- `tests/subtitle-exporter.test.mjs`: wrapped line breaks and break end times in SRT / EXO, EXO coordinate parity, and surrogate-pair boundary safety in `encodeAviUtlTextHex`
+- `tests/canvas-renderer.test.mjs`: `-1` active cue return, highlight fade-out, and scroll anchor retention during instrumental breaks
 
 ## External Dependencies & Browser APIs
 
