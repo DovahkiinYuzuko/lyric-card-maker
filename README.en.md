@@ -1,6 +1,9 @@
 # Lyric Card Maker
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=flat-square&logo=opensourceinitiative&logoColor=white)](./LICENSE.MIT)
+![JavaScript](https://img.shields.io/badge/JavaScript-ES%20Modules-323330?style=flat-square&logo=javascript&logoColor=white)
+![HTML5](https://img.shields.io/badge/HTML5-E34F26?style=flat-square&logo=html5&logoColor=white)
+![CSS](https://img.shields.io/badge/CSS-1572B6?style=flat-square&logo=css&logoColor=white)
 [![GitHub Pages](https://img.shields.io/badge/Web%20App-GitHub%20Pages-434343?style=flat-square&logo=githubpages&logoColor=white)](https://dovahkiinyuzuko.github.io/lyric-card-maker/)
 
 [日本語](./README.md) | English
@@ -138,7 +141,7 @@ While the page can be opened and previewed on smartphones, this application is d
 
 ## For Developers
 
-For local setup, module architecture, adding new language dictionaries, and running automated tests, see [docs/DEVELOPMENT.en.md](./docs/DEVELOPMENT.en.md).
+For local setup, module architecture, adding new language dictionaries, and running automated tests, see the [Development Guide](./docs/DEVELOPMENT.en.md).
 
 ## LICENSE
 

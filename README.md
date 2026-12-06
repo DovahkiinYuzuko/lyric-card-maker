@@ -1,6 +1,9 @@
 # Lyric Card Maker
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=flat-square&logo=opensourceinitiative&logoColor=white)](./LICENSE.MIT)
+![JavaScript](https://img.shields.io/badge/JavaScript-ES%20Modules-323330?style=flat-square&logo=javascript&logoColor=white)
+![HTML5](https://img.shields.io/badge/HTML5-E34F26?style=flat-square&logo=html5&logoColor=white)
+![CSS](https://img.shields.io/badge/CSS-1572B6?style=flat-square&logo=css&logoColor=white)
 [![GitHub Pages](https://img.shields.io/badge/Web%20App-GitHub%20Pages-434343?style=flat-square&logo=githubpages&logoColor=white)](https://dovahkiinyuzuko.github.io/lyric-card-maker/)
 
 日本語 | [English](./README.en.md)
@@ -138,7 +141,7 @@ Lyric Card Maker では、時間付きの歌詞テキストを渡すだけで「
 
 ## 開発者向け情報
 
-ローカルでの起動方法、モジュール構成、多言語辞書の追加手順、自動テストの実行方法については [docs/DEVELOPMENT.md](./docs/DEVELOPMENT.md) を参照してください。
+ローカルでの起動方法、モジュール構成、多言語辞書の追加手順、自動テストの実行方法については [開発者向けドキュメント](./docs/DEVELOPMENT.md) を参照してください。
 
 ## LICENSE
 
