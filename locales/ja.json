@@ -6,8 +6,7 @@
     "titleHtml": "歌詞カード<wbr>作成",
     "subtitleHtml": "時間つきの<wbr>歌詞を<wbr>読み込み、縦に<wbr>流れる<wbr>歌詞カードを<wbr>確認して<wbr>保存できます。",
     "helpButtonHtml": "書き方<wbr>ヘルプ",
-    "quickExportVideoHtml": "透過動画を<wbr>保存",
-    "quickExportSrtHtml": "字幕を<wbr>保存"
+    "jumpToExportHtml": "保存・<wbr>書き出しへ"
   },
   "toc": {
     "heading": "INDEX",
@@ -17,7 +16,7 @@
     "previewHtml": "プレビュー",
     "timelineHtml": "歌詞の<wbr>流れ",
     "styleHtml": "見た目と<wbr>配置",
-    "detailHtml": "細かな<wbr>調整",
+    "detailHtml": "詳細<wbr>設定",
     "lyricsHtml": "歌詞の<wbr>入力",
     "exportHtml": "保存と<wbr>書き出し"
   },
@@ -33,11 +32,13 @@
     "headingHtml": "プレビュー",
     "canvasAria": "歌詞カードのプレビュー",
     "bgGradientHtml": "映像風",
+    "bgLightHtml": "明るい背景",
     "bgCheckerHtml": "透過確認",
+    "bgVideoHtml": "動画背景",
     "bgImagePickHtml": "背景画像を<wbr>選ぶ",
     "bgImageClearHtml": "背景を<wbr>外す",
-    "audioPickHtml": "音源を<wbr>合わせる",
-    "audioClearHtml": "音源を<wbr>外す",
+    "audioPickHtml": "音源・動画を<wbr>合わせる",
+    "audioClearHtml": "音源・動画を<wbr>外す",
     "play": "再生",
     "pause": "一時停止",
     "toStartHtml": "先頭へ",
@@ -69,7 +70,7 @@
       "1920x1080": "1920 × 1080（横長）",
       "1280x720": "1280 × 720（標準）",
       "1080x1920": "1080 × 1920（縦長）",
-      "640x1080": "640 × 1080（歌詞帯のみ）",
+      "band-only": "歌詞帯のみ（自動切り抜き）",
       "custom": "自分でサイズを指定"
     },
     "fonts": {
@@ -88,8 +89,11 @@
     "customFontLabel": "カスタム: {name}"
   },
   "detail": {
-    "headingHtml": "細かな<wbr>調整",
-    "bgOpacityHtml": "薄い黒の<wbr>濃さ",
+    "headingHtml": "詳細<wbr>設定",
+    "bgOpacityHtml": "黒帯の<wbr>濃さ",
+    "opacityLight": "薄め (60%)",
+    "opacityDefault": "標準 (85%)",
+    "opacityDark": "濃いめ (95%)",
     "bandWidthHtml": "黒帯の<wbr>横幅",
     "fontSizeHtml": "文字の<wbr>大きさ",
     "lineGapHtml": "行の<wbr>間隔",
@@ -138,7 +142,7 @@
     "tipOffsetHtml": "<strong>全体タイミング調整</strong>：<span class=\"inline-code\">[offset:500]</span>（ミリ秒）を入れると、歌詞全体の開始位置をまとめて前後にずらせます。",
     "tipInlineHtml": "<strong>細かい時間タグ</strong>：<span class=\"inline-code\">&lt;00:08.50&gt;</span> のような単語単位のタグが混ざっていても自動で整えて読み込みます。",
     "formatsTitleHtml": "保存形式の<wbr>使い分け",
-    "formatVideoHtml": "<strong>背景透過で保存 / 黒背景で保存</strong>：縦に流れる歌詞カードごと動画にします。画面サイズを「640 × 1080（歌詞帯のみ）」にすると軽く書き出せます。",
+    "formatVideoHtml": "<strong>背景透過で保存 / 黒背景で保存</strong>：縦に流れる歌詞カードごと動画にします。画面サイズを「歌詞帯のみ（自動切り抜き）」にすると余白を省いて軽く書き出せます。",
     "formatAssetsHtml": "<strong>YMM4用 (.srt) / AviUtl用 (.exo) / 黒帯のみ (.png)</strong>：編集ソフト上で書体やタイミングをあとから微調整したいときに使えます。"
   },
   "localFontModal": {
@@ -162,6 +166,7 @@
     "videoStartFailed": "動画の作成を開始できませんでした",
     "bgImageLoaded": "背景画像を読み込みました",
     "audioLoaded": "音源を読み込みました",
+    "videoBgLoaded": "動画と音声を読み込みました（プレビュー背景に表示中）",
     "styleReset": "見た目を初期値に戻しました",
     "lrcLoaded": "歌詞ファイルを読み込みました",
     "sampleLoaded": "見本の歌詞を入れました",

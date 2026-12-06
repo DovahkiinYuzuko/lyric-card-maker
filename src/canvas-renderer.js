@@ -77,11 +77,12 @@ function getCheckerPattern(targetCtx, cell) {
 }
 
 export function drawFadeBand(targetCtx, w, h, style) {
-  const bandW = Math.round(w * (style.bandWidthPct / 100));
+  const isBandOnly = Boolean(style.bandOnly || style.resolutionKey === 'band-only');
+  const bandW = isBandOnly ? w : Math.round(w * (style.bandWidthPct / 100));
   const alpha = style.bgOpacity;
   if (alpha <= 0 || bandW <= 0) return;
 
-  if (style.bandWidthPct >= 100) {
+  if (!isBandOnly && style.bandWidthPct >= 100) {
     targetCtx.fillStyle = `rgba(0, 0, 0, ${alpha})`;
     targetCtx.fillRect(0, 0, w, h);
     return;
@@ -135,12 +136,43 @@ export function drawFadeBand(targetCtx, w, h, style) {
 }
 
 export function drawPreviewBackdrop(targetCtx, w, h, bgConfig) {
+  if (
+    bgConfig.bgMode === 'video' &&
+    bgConfig.bgVideo &&
+    bgConfig.bgVideo.videoWidth > 0 &&
+    bgConfig.bgVideo.videoHeight > 0 &&
+    (bgConfig.bgVideo.readyState === undefined || bgConfig.bgVideo.readyState >= 2)
+  ) {
+    const vid = bgConfig.bgVideo;
+    const scale = Math.max(w / vid.videoWidth, h / vid.videoHeight);
+    const dw = vid.videoWidth * scale;
+    const dh = vid.videoHeight * scale;
+    targetCtx.drawImage(vid, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    return;
+  }
+
   if (bgConfig.bgMode === 'image' && bgConfig.bgImage && bgConfig.bgImage.width > 0 && bgConfig.bgImage.height > 0) {
     const img = bgConfig.bgImage;
     const scale = Math.max(w / img.width, h / img.height);
     const dw = img.width * scale;
     const dh = img.height * scale;
     targetCtx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    return;
+  }
+
+  if (bgConfig.bgMode === 'light') {
+    const lightGrad = targetCtx.createLinearGradient(0, 0, w, h);
+    lightGrad.addColorStop(0, '#eef2f7');
+    lightGrad.addColorStop(0.55, '#dfe6ef');
+    lightGrad.addColorStop(1, '#f3ece4');
+    targetCtx.fillStyle = lightGrad;
+    targetCtx.fillRect(0, 0, w, h);
+
+    const softGlow = targetCtx.createRadialGradient(w * 0.3, h * 0.25, 10, w * 0.3, h * 0.25, w * 0.45);
+    softGlow.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
+    softGlow.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    targetCtx.fillStyle = softGlow;
+    targetCtx.fillRect(0, 0, w, h);
     return;
   }
 
@@ -275,6 +307,7 @@ export function renderLyricCardToContext(targetCtx, w, h, t, bgType, renderConfi
     width: w,
     height: h,
     bandWidthPct: renderConfig.bandWidthPct,
+    bandOnly: Boolean(renderConfig.bandOnly || renderConfig.resolutionKey === 'band-only'),
     position: renderConfig.position,
     textAlign: renderConfig.textAlign,
     marginX: renderConfig.marginX,

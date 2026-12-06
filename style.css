@@ -45,6 +45,7 @@
 html {
   scroll-behavior: smooth;
   overflow-x: clip;
+  scrollbar-gutter: stable;
 }
 
 body {
@@ -55,6 +56,11 @@ body {
   font-size: 15px;
   line-height: 1.75;
   overflow-x: clip;
+}
+
+body.is-modal-open,
+body:has(.modal-backdrop:not([hidden]), .sheet-backdrop:not([hidden])) {
+  overflow: hidden;
 }
 
 p,
@@ -510,6 +516,7 @@ h3[id] {
   align-items: center;
   justify-content: center;
   padding: 20px var(--page-gutter) calc(20px + env(safe-area-inset-bottom));
+  overscroll-behavior: contain;
 }
 
 .modal-backdrop[hidden] {
@@ -520,6 +527,7 @@ h3[id] {
   width: min(640px, 100%);
   max-height: 86vh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   background-color: var(--bg-surface);
   border: 1.5px solid var(--border-strong);
   border-radius: var(--radius-surface);
@@ -739,6 +747,18 @@ h3[id] {
   color: var(--ink-muted);
 }
 
+.opacity-preset-group {
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+
+.opacity-preset-group .key-btn {
+  flex: 1 1 auto;
+  padding-left: 8px;
+  padding-right: 8px;
+  font-size: 12px;
+}
+
 .custom-res-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -752,6 +772,7 @@ h3[id] {
 
 /* Timeline List */
 .cue-list {
+  position: relative;
   max-height: 240px;
   overflow-y: auto;
   border: 1.5px solid var(--border-strong);

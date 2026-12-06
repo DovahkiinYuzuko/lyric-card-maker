@@ -161,6 +161,7 @@ function precomputeBlocksForSnapshot(octx, snapshot) {
     width: snapshot.width,
     height: snapshot.height,
     bandWidthPct: snapshot.bandWidthPct,
+    bandOnly: Boolean(snapshot.bandOnly || snapshot.resolutionKey === 'band-only'),
     position: snapshot.position,
     textAlign: snapshot.textAlign,
     marginX: snapshot.marginX,

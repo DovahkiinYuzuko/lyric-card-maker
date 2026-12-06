@@ -295,3 +295,85 @@ test('drawPreviewBackdrop falls back cleanly when bgImage has zero dimensions', 
   assert.equal(drawCalls.length, 0);
   assert.ok(fillCalls.length >= 1);
 });
+
+test('issue-10: drawFadeBand keeps edge fade gradient across full width when bandOnly is true', () => {
+  const gradCalls = [];
+  const fillCalls = [];
+  const ctx = {
+    fillStyle: '',
+    createLinearGradient(...args) {
+      const stops = [];
+      const grad = {
+        args,
+        stops,
+        addColorStop(offset, color) {
+          stops.push([offset, color]);
+        }
+      };
+      gradCalls.push(grad);
+      return grad;
+    },
+    fillRect(...args) {
+      fillCalls.push({ fillStyle: this.fillStyle, args });
+    }
+  };
+
+  drawFadeBand(ctx, 846, 1080, {
+    ...DEFAULT_STYLE,
+    resolutionKey: 'band-only',
+    bandOnly: true,
+    bandWidthPct: 100,
+    position: 'right',
+    bgOpacity: 0.85
+  });
+  assert.equal(gradCalls.length, 1);
+  assert.deepEqual(gradCalls[0].args, [846, 0, 0, 0]);
+  assert.equal(gradCalls[0].stops[0][1], 'rgba(0, 0, 0, 0.85)');
+  assert.equal(gradCalls[0].stops[2][1], 'rgba(0, 0, 0, 0)');
+  assert.equal(fillCalls.length, 1);
+  assert.deepEqual(fillCalls[0].args, [0, 0, 846, 1080]);
+});
+
+test('issue-10: drawPreviewBackdrop supports light mode and cover-scaled video mode with readyState fallback', () => {
+  const drawCalls = [];
+  const fillCalls = [];
+  const linearStops = [];
+  const ctx = {
+    fillStyle: '',
+    createLinearGradient() {
+      return {
+        addColorStop(offset, color) {
+          linearStops.push([offset, color]);
+        }
+      };
+    },
+    createRadialGradient() {
+      return { addColorStop() {} };
+    },
+    drawImage(...args) {
+      drawCalls.push(args);
+    },
+    fillRect(...args) {
+      fillCalls.push(args);
+    }
+  };
+
+  // Light mode draws bright backdrop
+  drawPreviewBackdrop(ctx, 1920, 1080, { bgMode: 'light' });
+  assert.equal(drawCalls.length, 0);
+  assert.ok(linearStops.some(([, color]) => color === '#eef2f7'));
+
+  // Video mode with ready video draws cover-scaled frame
+  const readyVideo = { videoWidth: 1280, videoHeight: 720, readyState: 2 };
+  drawPreviewBackdrop(ctx, 1920, 1080, { bgMode: 'video', bgVideo: readyVideo });
+  assert.equal(drawCalls.length, 1);
+  assert.equal(drawCalls[0][0], readyVideo);
+  assert.deepEqual(drawCalls[0].slice(1), [0, 0, 1920, 1080]);
+
+  // Video mode before frame ready (readyState < 2) falls back without throwing
+  const loadingVideo = { videoWidth: 1280, videoHeight: 720, readyState: 1 };
+  const fillsBefore = fillCalls.length;
+  drawPreviewBackdrop(ctx, 1920, 1080, { bgMode: 'video', bgVideo: loadingVideo });
+  assert.equal(drawCalls.length, 1);
+  assert.ok(fillCalls.length > fillsBefore);
+});

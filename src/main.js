@@ -2,7 +2,7 @@ import { resolveLocaleCandidates, loadLocaleBundle, applyI18nToDocument } from '
 import { createLogger } from './logger.js';
 import { APP_STATES, createLifecycleFsm } from './state-machine.js';
 import { parseLrc, decodeLrcBytes, formatTimeShort } from './lrc-parser.js';
-import { DEFAULT_STYLE, getFontOption, resolveExoFontBytes, initBudouX, clearLayoutCaches, createRenderSnapshot } from './layout-engine.js';
+import { DEFAULT_STYLE, resolveEffectiveDimensions, getFontOption, resolveExoFontBytes, initBudouX, clearLayoutCaches, createRenderSnapshot } from './layout-engine.js';
 import { renderLyricCardToContext, clearRendererCaches } from './canvas-renderer.js';
 import {
   buildCustomFontFamilyName,
@@ -34,6 +34,7 @@ const state = {
   bgMode: 'gradient',
   bgImage: null,
   bgImageUrl: null,
+  bgVideo: null,
   volume: 0.8,
   isMuted: false,
   lastRafTs: null,
@@ -61,17 +62,38 @@ const silentSource = createSilentClockSource({
 const audioSource = createHtmlAudioSource({
   audioEl: el.audioPlayer,
   logger: createLogger('media-source'),
-  onMetadataLoaded: ({ filename }) => {
+  onMetadataLoaded: ({ filename, hasVideo }) => {
     el.audioStatusText.textContent = filename;
     el.btnClearAudio.hidden = false;
+    if (hasVideo) {
+      state.bgVideo = audioSource.getMediaElement();
+      state.bgMode = 'video';
+      ui.syncSpecAndToggles(state);
+    } else {
+      state.bgVideo = null;
+      if (state.bgMode === 'video') {
+        state.bgMode = state.bgImage ? 'image' : 'gradient';
+      }
+      ui.syncSpecAndToggles(state);
+    }
     rebuildFromLrc();
-    ui.showNotice(t('notice.audioLoaded'));
+    ui.showNotice(t(hasVideo ? 'notice.videoBgLoaded' : 'notice.audioLoaded'));
+  },
+  onFrameReady: () => {
+    if (state.bgVideo && state.bgMode === 'video') {
+      renderPreview();
+    }
   },
   onError: (kind) => {
     if (kind === 'load') {
       el.inputAudio.value = '';
       el.audioStatusText.textContent = t('preview.audioNone');
       el.btnClearAudio.hidden = true;
+      state.bgVideo = null;
+      if (state.bgMode === 'video') {
+        state.bgMode = state.bgImage ? 'image' : 'gradient';
+      }
+      ui.syncSpecAndToggles(state);
       rebuildFromLrc();
       ui.showNotice(t('notice.audioLoadFailed'), { isError: true });
     } else if (kind === 'play') {
@@ -501,14 +523,31 @@ async function openLocalFontsPicker() {
   }
 }
 
+function syncEffectiveResolution() {
+  const dims = resolveEffectiveDimensions({
+    resolutionKey: state.resolutionKey,
+    width: state.width,
+    height: state.height,
+    baseWidth: state.baseWidth,
+    baseHeight: state.baseHeight,
+    bandWidthPct: state.bandWidthPct
+  });
+  state.width = dims.width;
+  state.height = dims.height;
+  state.bandOnly = dims.bandOnly;
+}
+
 function applyCustomResolution() {
   if (fsm.isLocked()) return;
   let w = Math.max(240, Math.min(3840, parseInt(el.inputCustomW.value, 10) || 1920));
   let h = Math.max(240, Math.min(3840, parseInt(el.inputCustomH.value, 10) || 1080));
   w = w % 2 === 0 ? w : w + 1;
   h = h % 2 === 0 ? h : h + 1;
+  state.baseWidth = w;
+  state.baseHeight = h;
   state.width = w;
   state.height = h;
+  state.bandOnly = false;
   ui.syncSpecAndToggles(state);
   renderPreview();
 }
@@ -525,10 +564,19 @@ function bindEvents() {
     e.stopPropagation();
     ui.openSelectMenu('resolution', state.resolutionKey, (val) => {
       state.resolutionKey = val;
-      if (val !== 'custom') {
+      if (val === 'band-only') {
+        syncEffectiveResolution();
+      } else if (val !== 'custom') {
         const [w, h] = val.split('x').map(Number);
+        state.baseWidth = w;
+        state.baseHeight = h;
         state.width = w;
         state.height = h;
+        state.bandOnly = false;
+      } else {
+        state.width = state.baseWidth || state.width;
+        state.height = state.baseHeight || state.height;
+        state.bandOnly = false;
       }
       ui.syncSliders(state);
       ui.syncSpecAndToggles(state);
@@ -647,11 +695,28 @@ function bindEvents() {
     renderPreview();
   });
 
+  if (el.bgModeLight) {
+    el.bgModeLight.addEventListener('click', () => {
+      state.bgMode = 'light';
+      ui.syncSpecAndToggles(state);
+      renderPreview();
+    });
+  }
+
   el.bgModeChecker.addEventListener('click', () => {
     state.bgMode = 'checker';
     ui.syncSpecAndToggles(state);
     renderPreview();
   });
+
+  if (el.bgModeVideo) {
+    el.bgModeVideo.addEventListener('click', () => {
+      if (!state.bgVideo) return;
+      state.bgMode = 'video';
+      ui.syncSpecAndToggles(state);
+      renderPreview();
+    });
+  }
 
   el.inputBgImage.addEventListener('change', (e) => {
     const file = e.target.files && e.target.files[0];
@@ -664,7 +729,7 @@ function bindEvents() {
     if (state.bgImageUrl) URL.revokeObjectURL(state.bgImageUrl);
     state.bgImage = null;
     state.bgImageUrl = null;
-    state.bgMode = 'gradient';
+    state.bgMode = state.bgVideo ? 'video' : 'gradient';
     el.inputBgImage.value = '';
     el.btnClearBgImage.hidden = true;
     ui.syncSpecAndToggles(state);
@@ -681,9 +746,14 @@ function bindEvents() {
   el.btnClearAudio.addEventListener('click', () => {
     pausePlayback();
     audioSource.clear();
+    state.bgVideo = null;
+    if (state.bgMode === 'video') {
+      state.bgMode = state.bgImage ? 'image' : 'gradient';
+    }
     el.inputAudio.value = '';
     el.audioStatusText.textContent = t('preview.audioNone');
     el.btnClearAudio.hidden = true;
+    ui.syncSpecAndToggles(state);
     rebuildFromLrc();
   });
 
@@ -714,16 +784,37 @@ function bindEvents() {
   el.inputCustomW.addEventListener('input', applyCustomResolution);
   el.inputCustomH.addEventListener('input', applyCustomResolution);
 
+  const applyBgOpacityPct = (pct) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    state.bgOpacity = clamped / 100;
+    el.rangeBgOpacity.value = String(clamped);
+    el.valBgOpacity.textContent = `${clamped}%`;
+    ui.syncOpacityPresetButtons(state.bgOpacity);
+    renderPreview();
+  };
+
   el.rangeBgOpacity.addEventListener('input', (e) => {
     const pct = parseInt(e.target.value, 10) || 0;
-    state.bgOpacity = pct / 100;
-    el.valBgOpacity.textContent = `${pct}%`;
-    renderPreview();
+    applyBgOpacityPct(pct);
   });
+
+  if (el.btnOpacityLight) {
+    el.btnOpacityLight.addEventListener('click', () => applyBgOpacityPct(60));
+  }
+  if (el.btnOpacityDefault) {
+    el.btnOpacityDefault.addEventListener('click', () => applyBgOpacityPct(85));
+  }
+  if (el.btnOpacityDark) {
+    el.btnOpacityDark.addEventListener('click', () => applyBgOpacityPct(95));
+  }
 
   el.rangeBandWidth.addEventListener('input', (e) => {
     state.bandWidthPct = parseInt(e.target.value, 10) || 44;
     el.valBandWidth.textContent = `${state.bandWidthPct}%`;
+    if (state.resolutionKey === 'band-only') {
+      syncEffectiveResolution();
+      ui.syncSpecAndToggles(state);
+    }
     renderPreview();
   });
 
@@ -808,7 +899,6 @@ function bindEvents() {
     ui.showNotice(t('notice.sampleLoaded'));
   });
 
-  el.btnQuickExportVideo.addEventListener('click', () => handleExportVideo('transparent'));
   el.btnExportWebmAlpha.addEventListener('click', () => handleExportVideo('transparent'));
   el.btnExportWebmBlack.addEventListener('click', () => handleExportVideo('black'));
   el.btnCancelRecord.addEventListener('click', () => {
@@ -839,7 +929,6 @@ function bindEvents() {
     ui.showNotice(t('notice.srtSaved'));
   };
 
-  el.btnQuickExportSrt.addEventListener('click', handleExportSrt);
   el.btnExportSrt.addEventListener('click', handleExportSrt);
 
   el.btnExportExo.addEventListener('click', () => {

@@ -58,6 +58,7 @@ export function createHtmlAudioSource({
   audioEl,
   logger = defaultLogger,
   onMetadataLoaded,
+  onFrameReady,
   onError
 } = {}) {
   let audioUrl = null;
@@ -74,12 +75,20 @@ export function createHtmlAudioSource({
   const resetAudioElement = () => {
     audioEl.pause();
     audioEl.onloadedmetadata = null;
+    audioEl.onloadeddata = null;
+    audioEl.onseeked = null;
     audioEl.onerror = null;
     audioEl.removeAttribute('src');
     if (typeof audioEl.load === 'function') {
       audioEl.load();
     }
   };
+
+  const checkHasVideo = () => Boolean(
+    loaded &&
+    Number(audioEl.videoWidth) > 0 &&
+    Number(audioEl.videoHeight) > 0
+  );
 
   return {
     kind: 'audio',
@@ -94,9 +103,24 @@ export function createHtmlAudioSource({
       audioEl.onloadedmetadata = () => {
         if (audioUrl !== nextUrl) return;
         const duration = Number.isFinite(audioEl.duration) && audioEl.duration > 0 ? audioEl.duration : 0;
-        logger.success('loadAudioFile', { name: file.name, duration });
+        const hasVideo = checkHasVideo();
+        logger.success('loadAudioFile', { name: file.name, duration, hasVideo });
         if (typeof onMetadataLoaded === 'function') {
-          onMetadataLoaded({ filename: file.name, duration });
+          onMetadataLoaded({ filename: file.name, duration, hasVideo });
+        }
+      };
+
+      audioEl.onloadeddata = () => {
+        if (audioUrl !== nextUrl) return;
+        if (typeof onFrameReady === 'function') {
+          onFrameReady();
+        }
+      };
+
+      audioEl.onseeked = () => {
+        if (audioUrl !== nextUrl) return;
+        if (typeof onFrameReady === 'function') {
+          onFrameReady();
         }
       };
 
@@ -129,6 +153,12 @@ export function createHtmlAudioSource({
     },
     hasFile() {
       return loaded;
+    },
+    hasVideo() {
+      return checkHasVideo();
+    },
+    getMediaElement() {
+      return audioEl;
     },
     getFilename() {
       return filename;
