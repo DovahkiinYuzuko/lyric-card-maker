@@ -25,6 +25,7 @@
 !README.en.md
 !LICENSE.MIT
 !NOTICE.md
+!.nojekyll
 # .gitignores/src.gitignore
 # Published source modules (src/)
 !src/
