@@ -402,12 +402,16 @@ export function createRenderSnapshot(state) {
     ? state.cues.map((c) => Object.freeze({ id: c.id, start: c.start, end: c.end, text: c.text }))
     : [];
   const cf = state.customFont;
+  const localNamesCopy = cf && Array.isArray(cf.localNames) && cf.localNames.length > 0
+    ? Object.freeze(cf.localNames.map((name) => String(name)))
+    : null;
   const customFontCopy = cf && typeof cf.family === 'string' && cf.family
     ? Object.freeze({
       source: cf.source || 'file',
       family: cf.family,
       displayName: cf.displayName || cf.family,
-      buffer: cf.buffer instanceof ArrayBuffer ? cf.buffer.slice(0) : null
+      buffer: cf.buffer instanceof ArrayBuffer ? cf.buffer.slice(0) : null,
+      localNames: localNamesCopy
     })
     : null;
   return Object.freeze({

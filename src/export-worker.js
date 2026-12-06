@@ -1,5 +1,5 @@
 import { renderLyricCardToContext, clearRendererCaches } from './canvas-renderer.js';
-import { loadCustomFontFromBuffer } from './font-loader.js';
+import { loadCustomFontFromBuffer, loadLocalFontByName } from './font-loader.js';
 import {
   MEDIABUNNY_URL,
   buildExportFramePlan,
@@ -17,20 +17,36 @@ let mediabunnyPromise = null;
 const loadedWorkerFontFamilies = new Set();
 
 async function ensureWorkerCustomFont(customFont) {
-  if (!customFont || !customFont.family || !(customFont.buffer instanceof ArrayBuffer)) {
+  if (!customFont || !customFont.family) {
     return;
   }
   if (loadedWorkerFontFamilies.has(customFont.family)) {
     return;
   }
-  try {
-    await loadCustomFontFromBuffer({
-      buffer: customFont.buffer,
-      family: customFont.family
-    });
-    loadedWorkerFontFamilies.add(customFont.family);
-  } catch (_err) {
-    // Fall back to preset font stack if FontFace registration fails in Worker
+  if (customFont.buffer instanceof ArrayBuffer) {
+    try {
+      await loadCustomFontFromBuffer({
+        buffer: customFont.buffer,
+        family: customFont.family
+      });
+      loadedWorkerFontFamilies.add(customFont.family);
+      return;
+    } catch (_err) {
+      // Fall through to local() fallback if available
+    }
+  }
+  if (Array.isArray(customFont.localNames) && customFont.localNames.length > 0 && customFont.family.startsWith('lcm-custom-font-')) {
+    try {
+      const handle = await loadLocalFontByName({
+        family: customFont.family,
+        localNames: customFont.localNames
+      });
+      if (handle) {
+        loadedWorkerFontFamilies.add(customFont.family);
+      }
+    } catch (_err) {
+      // Fall back to system/preset font stack
+    }
   }
 }
 

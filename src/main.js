@@ -8,6 +8,8 @@ import {
   buildCustomFontFamilyName,
   stripFontFileExtension,
   loadCustomFontFromBuffer,
+  buildLocalFontSourceCandidates,
+  loadLocalFontByName,
   isLocalFontAccessSupported,
   queryAvailableLocalFonts
 } from './font-loader.js';
@@ -400,6 +402,74 @@ async function loadFontFile(file) {
   }
 }
 
+async function applyLocalFontItem(item) {
+  if (!item || typeof item.family !== 'string' || !item.family.trim()) {
+    ui.showNotice(t('notice.customFontLoadFailed'), { isError: true });
+    return;
+  }
+  const displayName = item.family.trim();
+  const localNames = buildLocalFontSourceCandidates(item);
+  log.enter('applyLocalFontItem', { displayName, localNamesCount: localNames.length });
+  const mySeq = ++customFontSeq;
+  const alias = buildCustomFontFamilyName(mySeq);
+
+  let nextHandle = null;
+  let nextFamily = alias;
+  let nextBuffer = null;
+  let mode = 'buffer';
+
+  try {
+    const blob = await item.raw.blob();
+    const buffer = await blob.arrayBuffer();
+    nextHandle = await loadCustomFontFromBuffer({ buffer, family: alias });
+    nextBuffer = buffer.slice(0);
+  } catch (bufferErr) {
+    if (mySeq !== customFontSeq || fsm.isLocked()) return;
+    log.warn('applyLocalFontItem buffer load failed; falling back to local font reference', {
+      displayName,
+      reason: bufferErr instanceof Error ? `${bufferErr.name}: ${bufferErr.message}` : String(bufferErr)
+    });
+    const localHandle = await loadLocalFontByName({ family: alias, localNames });
+    if (mySeq !== customFontSeq || fsm.isLocked()) {
+      if (localHandle) localHandle.dispose();
+      return;
+    }
+    if (localHandle) {
+      nextHandle = localHandle;
+      nextFamily = alias;
+      mode = 'local-face';
+    } else {
+      nextHandle = null;
+      nextFamily = displayName;
+      mode = 'system-family';
+    }
+  }
+
+  if (mySeq !== customFontSeq || fsm.isLocked()) {
+    if (nextHandle) nextHandle.dispose();
+    return;
+  }
+
+  if (activeCustomFontHandle) {
+    activeCustomFontHandle.dispose();
+  }
+  activeCustomFontHandle = nextHandle;
+  state.customFont = {
+    source: 'local',
+    family: nextFamily,
+    displayName,
+    buffer: nextBuffer,
+    localNames
+  };
+  clearLayoutCaches();
+  clearRendererCaches();
+  ui.syncSliders(state);
+  ui.syncSpecAndToggles(state);
+  renderPreview();
+  log.success('applyLocalFontItem', { displayName, family: nextFamily, mode });
+  ui.showNotice(t('notice.customFontLoaded', { name: displayName }));
+}
+
 async function openLocalFontsPicker() {
   if (fsm.isLocked()) return;
   if (!isLocalFontAccessSupported(window)) {
@@ -415,15 +485,9 @@ async function openLocalFontsPicker() {
     ui.openLocalFontModal(fonts, {
       onSelect: async (item) => {
         try {
-          const blob = await item.raw.blob();
-          const buffer = await blob.arrayBuffer();
-          await applyCustomFontBuffer({
-            buffer,
-            displayName: item.family,
-            source: 'local'
-          });
+          await applyLocalFontItem(item);
         } catch (err) {
-          log.failure('selectLocalFont', err, { family: item.family });
+          log.failure('selectLocalFont', err, { family: item && item.family });
           ui.showNotice(t('notice.customFontLoadFailed'), { isError: true });
         }
       }

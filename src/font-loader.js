@@ -96,6 +96,70 @@ export async function loadCustomFontFromBuffer({
   };
 }
 
+function sanitizeCssLocalName(name) {
+  return String(name || '').replace(/["\\\r\n]/g, '').trim();
+}
+
+export function buildLocalFontSourceCandidates(item) {
+  if (!item || typeof item !== 'object') return [];
+  const rawList = [item.postscriptName, item.fullName, item.family];
+  const seen = new Set();
+  const result = [];
+  for (const raw of rawList) {
+    const clean = sanitizeCssLocalName(raw);
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    result.push(clean);
+  }
+  return result;
+}
+
+export async function loadLocalFontByName({
+  family,
+  localNames,
+  fontFaceCtor = typeof FontFace === 'function' ? FontFace : null,
+  fontSet = typeof document !== 'undefined' && document.fonts
+    ? document.fonts
+    : (typeof self !== 'undefined' && self.fonts ? self.fonts : null)
+} = {}) {
+  if (!family || typeof family !== 'string') {
+    throw new Error('Font family name is required');
+  }
+  if (!Array.isArray(localNames) || localNames.length === 0) {
+    return null;
+  }
+  if (typeof fontFaceCtor !== 'function' || !fontSet || typeof fontSet.add !== 'function') {
+    return null;
+  }
+
+  for (const rawName of localNames) {
+    const clean = sanitizeCssLocalName(rawName);
+    if (!clean) continue;
+    try {
+      const face = new fontFaceCtor(family, `local("${clean}")`);
+      const loaded = await face.load();
+      fontSet.add(loaded);
+      return {
+        face: loaded,
+        family,
+        matchedLocalName: clean,
+        dispose() {
+          if (typeof fontSet.delete === 'function') {
+            try {
+              fontSet.delete(loaded);
+            } catch (_e) {
+              // ignore
+            }
+          }
+        }
+      };
+    } catch (_err) {
+      // Try next local() candidate
+    }
+  }
+  return null;
+}
+
 export function isLocalFontAccessSupported(globalObj = globalThis) {
   return Boolean(globalObj && typeof globalObj.queryLocalFonts === 'function');
 }

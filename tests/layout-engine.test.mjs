@@ -222,3 +222,26 @@ test('createRenderSnapshot clones customFont buffer independently from live stat
   assert.equal(new Uint8Array(snap.customFont.buffer)[0], 10);
   assert.equal(snap.customFont.family, 'lcm-custom-font-9');
 });
+
+test('createRenderSnapshot preserves buffer-less local customFont with immutable localNames copy', () => {
+  const names = ['Corporate-Logo-Medium-ver3', 'Corporate Logo ver3'];
+  const liveState = {
+    ...DEFAULT_STYLE,
+    cues: [{ id: 1, start: 0, end: 3, text: 'hello' }],
+    title: 'song',
+    totalDuration: 5,
+    customFont: {
+      source: 'local',
+      family: 'Corporate Logo ver3',
+      displayName: 'Corporate Logo ver3',
+      buffer: null,
+      localNames: names
+    }
+  };
+  const snap = createRenderSnapshot(liveState);
+  names.push('Mutated');
+  assert.equal(snap.customFont.buffer, null);
+  assert.equal(snap.customFont.family, 'Corporate Logo ver3');
+  assert.deepEqual(snap.customFont.localNames, ['Corporate-Logo-Medium-ver3', 'Corporate Logo ver3']);
+  assert.ok(getFontOption('Yu Gothic', snap.customFont).css.startsWith('"Corporate Logo ver3",'));
+});

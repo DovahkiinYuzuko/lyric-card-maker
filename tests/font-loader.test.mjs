@@ -7,6 +7,8 @@ import {
   dedupeAndSortLocalFonts,
   filterLocalFonts,
   loadCustomFontFromBuffer,
+  buildLocalFontSourceCandidates,
+  loadLocalFontByName,
   queryAvailableLocalFonts
 } from '../src/font-loader.js';
 
@@ -93,4 +95,76 @@ test('queryAvailableLocalFonts rejects when unsupported and returns sorted fonts
     ]
   });
   assert.deepEqual(list.map((f) => f.family), ['A Font', 'B Font']);
+});
+
+test('buildLocalFontSourceCandidates orders postscriptName, fullName, family and deduplicates/sanitizes', () => {
+  const candidates = buildLocalFontSourceCandidates({
+    family: 'Corporate Logo ver3',
+    fullName: 'Corporate Logo Medium ver3',
+    postscriptName: 'Corporate-Logo-Medium-ver3'
+  });
+  assert.deepEqual(candidates, [
+    'Corporate-Logo-Medium-ver3',
+    'Corporate Logo Medium ver3',
+    'Corporate Logo ver3'
+  ]);
+
+  const deduped = buildLocalFontSourceCandidates({
+    family: '  "Bad\\Name"\n ',
+    fullName: 'BadName',
+    postscriptName: ''
+  });
+  assert.deepEqual(deduped, ['BadName']);
+  assert.deepEqual(buildLocalFontSourceCandidates(null), []);
+});
+
+test('loadLocalFontByName falls through rejected local() candidates, registers first match, and returns null if all fail', async () => {
+  const attempted = [];
+  const added = [];
+  const deleted = [];
+  class PartialLocalFontFace {
+    constructor(family, source) {
+      this.family = family;
+      this.source = source;
+      attempted.push(source);
+    }
+    async load() {
+      if (this.source === 'local("Corporate Logo Medium ver3")') {
+        return this;
+      }
+      throw new Error('Not found');
+    }
+  }
+  const fakeFontSet = {
+    add(face) { added.push(face); },
+    delete(face) { deleted.push(face); }
+  };
+
+  const handle = await loadLocalFontByName({
+    family: 'lcm-custom-font-11',
+    localNames: ['Corporate-Logo-Medium-ver3', 'Corporate Logo Medium ver3', 'Corporate Logo ver3'],
+    fontFaceCtor: PartialLocalFontFace,
+    fontSet: fakeFontSet
+  });
+
+  assert.ok(handle);
+  assert.equal(handle.family, 'lcm-custom-font-11');
+  assert.equal(handle.matchedLocalName, 'Corporate Logo Medium ver3');
+  assert.deepEqual(attempted, [
+    'local("Corporate-Logo-Medium-ver3")',
+    'local("Corporate Logo Medium ver3")'
+  ]);
+  assert.equal(added.length, 1);
+
+  handle.dispose();
+  assert.equal(deleted.length, 1);
+  assert.equal(deleted[0], added[0]);
+
+  const allFail = await loadLocalFontByName({
+    family: 'lcm-custom-font-12',
+    localNames: ['MissingA', 'MissingB'],
+    fontFaceCtor: PartialLocalFontFace,
+    fontSet: fakeFontSet
+  });
+  assert.equal(allFail, null);
 });
