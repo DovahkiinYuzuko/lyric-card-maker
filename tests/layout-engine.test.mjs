@@ -245,3 +245,268 @@ test('createRenderSnapshot preserves buffer-less local customFont with immutable
   assert.deepEqual(snap.customFont.localNames, ['Corporate-Logo-Medium-ver3', 'Corporate Logo ver3']);
   assert.ok(getFontOption('Yu Gothic', snap.customFont).css.startsWith('"Corporate Logo ver3",'));
 });
+
+// --- Smart Multilingual Line Wrap (issue-8) ---
+
+const testGraphemeSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+function splitGraphemesForTest(str) {
+  return [...testGraphemeSegmenter.segment(String(str))].map((s) => s.segment);
+}
+
+function createProportionalCtx(unitWidth = 20, { asciiRatio = 0.55 } = {}) {
+  return {
+    measureText(str) {
+      let width = 0;
+      for (const g of splitGraphemesForTest(str)) {
+        width += /^[\x20-\x7e]$/.test(g) ? unitWidth * asciiRatio : unitWidth;
+      }
+      return { width };
+    }
+  };
+}
+
+function hasLoneSurrogate(str) {
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = i + 1 < str.length ? str.charCodeAt(i + 1) : 0;
+      if (next < 0xdc00 || next > 0xdfff) return true;
+      i++;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
+test('wrapTextLines prioritizes U+3000 fullwidth space and punctuation over mid-word greedy breaks', () => {
+  clearLayoutCaches();
+  const ctx = createProportionalCtx(40);
+  // 26 fullwidth chars total (1040px). maxWidth = 680px (17 chars).
+  // Greedy would put 17 chars on line 1 ("グスングスン凹んでさ　弱音ヒト") and split "ヒトカラ".
+  const text = 'グスングスン凹んでさ\u3000弱音ヒトカラ？いいんじゃない？';
+  const lines = wrapTextLines(ctx, text, 680);
+
+  assert.deepEqual(lines, [
+    'グスングスン凹んでさ',
+    '弱音ヒトカラ？いいんじゃない？'
+  ]);
+});
+
+test('wrapTextLines is scale-invariant when font metrics and maxWidth scale proportionally', () => {
+  clearLayoutCaches();
+  const samples = [
+    { text: 'グスングスン凹んでさ\u3000弱音ヒトカラ？いいんじゃない？', baseUnits: 17 },
+    { text: '夜空に浮かぶ星を数えて歩く帰り道', baseUnits: 10 },
+    { text: 'あの日の melody を思い出して forever', baseUnits: 12 }
+  ];
+
+  for (const sample of samples) {
+    const base = wrapTextLines(createProportionalCtx(20), sample.text, sample.baseUnits * 20);
+    const scale15 = wrapTextLines(createProportionalCtx(30), sample.text, sample.baseUnits * 30);
+    const scale20 = wrapTextLines(createProportionalCtx(40), sample.text, sample.baseUnits * 40);
+
+    assert.deepEqual(scale15, base, `1.5x scale changed break positions for: ${sample.text}`);
+    assert.deepEqual(scale20, base, `2.0x scale changed break positions for: ${sample.text}`);
+  }
+});
+
+test('wrapTextLines trims consumed soft-break whitespace while preserving leading indent, inline U+3000, and NBSP', () => {
+  clearLayoutCaches();
+  const ctx = createProportionalCtx(20);
+
+  // Leading indent on line 1 must be preserved even when wrapped
+  const indented = wrapTextLines(ctx, '\u3000静かな夜に\u3000星が降るよ', 160);
+  assert.equal(indented.length, 2);
+  assert.ok(indented[0].startsWith('\u3000'), `Expected leading indent preserved, got: ${JSON.stringify(indented)}`);
+  assert.ok(!indented[0].endsWith('\u3000') && !indented[0].endsWith(' '), `Expected trailing break space trimmed: ${JSON.stringify(indented)}`);
+  assert.ok(!indented[1].startsWith('\u3000') && !indented[1].startsWith(' '), `Expected next-line leading break space trimmed: ${JSON.stringify(indented)}`);
+
+  // Inline U+3000 within a single fitting line must be preserved
+  const singleLine = wrapTextLines(ctx, 'あの日\u3000見た夢', 300);
+  assert.deepEqual(singleLine, ['あの日\u3000見た夢']);
+
+  // Non-breaking space (U+00A0) must not be broken across lines (total=218px, "world\u00a0forever"=152px <= 160px)
+  const nbspLines = wrapTextLines(ctx, 'hello world\u00a0forever', 160);
+  assert.deepEqual(nbspLines, ['hello', 'world\u00a0forever']);
+});
+
+test('wrapTextLines enforces kinsoku (line-start/line-end), inseparable sequences, and parenthetical integrity', () => {
+  clearLayoutCaches();
+  const ctx = createProportionalCtx(20);
+
+  // Line-start kinsoku: punctuation/closing brackets/prolonged sound mark/small kana must not start line 2
+  const kinsokuCases = [
+    { text: 'あいうえおかきくけこ。さしすせそ', maxWidth: 200 },
+    { text: 'あいうえおかきくけこ！さしすせそ', maxWidth: 200 },
+    { text: 'あいうえおかきくけこっさしすせそ', maxWidth: 200 },
+    { text: 'あいうえおかきくけこーさしすせそ', maxWidth: 200 }
+  ];
+  const forbiddenLineStart = /^[、。！？!?）」』】ーっゃゅょぁぃぅぇぉッャュョァィゥェォ]/;
+  for (const c of kinsokuCases) {
+    const lines = wrapTextLines(ctx, c.text, c.maxWidth);
+    assert.ok(lines.length >= 2);
+    for (let i = 1; i < lines.length; i++) {
+      assert.ok(
+        !forbiddenLineStart.test(lines[i]),
+        `Forbidden line-start char in "${lines[i]}" from "${c.text}"`
+      );
+    }
+  }
+
+  // Line-end kinsoku: opening brackets must not be stranded at the end of a line
+  const openBracketLines = wrapTextLines(ctx, 'あいうえおかきくけ「さしすせそ」', 200);
+  assert.ok(openBracketLines.length >= 2);
+  assert.ok(
+    !/[（「『【(]$/.test(openBracketLines[0]),
+    `Opening bracket stranded at line end: ${JSON.stringify(openBracketLines)}`
+  );
+
+  // Inseparable sequences: …… and ！？ must not be split across lines
+  const ellipsisLines = wrapTextLines(ctx, 'あいうえおかきくけ…\u2026さしすせそ', 200);
+  assert.ok(
+    ellipsisLines.some((line) => line.includes('……')),
+    `Inseparable ellipsis was split: ${JSON.stringify(ellipsisLines)}`
+  );
+  const bangQuestionLines = wrapTextLines(ctx, 'あいうえおかきくけ！？さしすせそ', 200);
+  assert.ok(
+    bangQuestionLines.some((line) => line.includes('！？')),
+    `Inseparable ！？ was split: ${JSON.stringify(bangQuestionLines)}`
+  );
+
+  // Parenthetical ad-libs should stay intact instead of splitting inside parentheses
+  const parenLines = wrapTextLines(ctx, '今日も歩いてく (yeah yeah)', 220);
+  assert.ok(
+    parenLines.some((line) => line.includes('(yeah yeah)')),
+    `Parenthetical ad-lib was split: ${JSON.stringify(parenLines)}`
+  );
+});
+
+test('wrapTextLines avoids orphan trailing lines via balanced DP', () => {
+  clearLayoutCaches();
+  const ctx = createProportionalCtx(20);
+  // 16 chars (320px) in maxWidth=280px (14 chars). Greedy packs 13-14 chars on line 1, leaving a 2-3 char orphan.
+  const lines = wrapTextLines(ctx, '夜空に光る星を数えて歩いていたよ', 280);
+  assert.equal(lines.length, 2);
+  assert.ok(
+    splitGraphemesForTest(lines[1]).length >= 5,
+    `Expected balanced lines without short orphan tail, got: ${JSON.stringify(lines)}`
+  );
+});
+
+test('wrapTextLines handles English, Japanese-English mixed, Korean, Chinese, and Thai scripts', () => {
+  clearLayoutCaches();
+  const ctx = createProportionalCtx(20);
+
+  // English: never split mid-word when words fit
+  const en = wrapTextLines(ctx, 'Never gonna give you up tonight', 220);
+  assert.ok(en.length >= 2);
+  assert.equal(en.join(' '), 'Never gonna give you up tonight');
+  for (const line of en) {
+    assert.ok(ctx.measureText(line).width <= 220, `EN line exceeded maxWidth: ${line}`);
+  }
+
+  // Japanese-English mixed: keep English words intact
+  const jaEn = wrapTextLines(ctx, 'あの日の melody を思い出して forever', 240);
+  assert.ok(jaEn.length >= 2);
+  assert.ok(jaEn.some((l) => l.includes('melody')), `Split English word melody: ${JSON.stringify(jaEn)}`);
+  assert.ok(jaEn.some((l) => l.includes('forever')), `Split English word forever: ${JSON.stringify(jaEn)}`);
+
+  // Korean: keep-all word boundaries (do not split Hangul words mid-syllable)
+  const ko = wrapTextLines(ctx, '오늘 밤하늘에 빛나는 별을 따라 걸어가요', 240);
+  assert.ok(ko.length >= 2);
+  assert.equal(ko.join(' '), '오늘 밤하늘에 빛나는 별을 따라 걸어가요');
+
+  // Chinese (Han-only without kana): wraps cleanly within maxWidth
+  const zh = wrapTextLines(ctx, '夜空星光闪烁照亮前行的道路', 160);
+  assert.ok(zh.length >= 2);
+  assert.equal(zh.join(''), '夜空星光闪烁照亮前行的道路');
+  for (const line of zh) {
+    assert.ok(ctx.measureText(line).width <= 160, `ZH line exceeded maxWidth: ${line}`);
+  }
+
+  // Thai: wraps at word boundaries without losing characters
+  const th = wrapTextLines(ctx, 'วันนี้ท้องฟ้าสดใสและมีดวงดาวมากมาย', 240);
+  assert.ok(th.length >= 2);
+  assert.equal(th.join(''), 'วันนี้ท้องฟ้าสดใสและมีดวงดาวมากมาย');
+  for (const line of th) {
+    assert.ok(ctx.measureText(line).width <= 240, `TH line exceeded maxWidth: ${line}`);
+  }
+});
+
+test('wrapTextLines splits overlong tokens by grapheme clusters without breaking ZWJ emoji or combining marks', () => {
+  clearLayoutCaches();
+  const ctx = createProportionalCtx(20);
+
+  const family = '👨‍👩‍👧‍👦';
+  // Single overlong non-space token mixing ASCII and ZWJ emoji so word segmenters keep it intact until emergency split
+  const emojiInput = `ab${family}cd${family}ef`;
+  const emojiLines = wrapTextLines(ctx, emojiInput, 45);
+  assert.ok(emojiLines.length >= 2);
+  assert.equal(emojiLines.join(''), emojiInput);
+  for (const line of emojiLines) {
+    assert.ok(!hasLoneSurrogate(line), `Lone surrogate in emoji line: ${line}`);
+    assert.ok(ctx.measureText(line).width <= 45, `Emoji line exceeded maxWidth: ${line}`);
+    assert.ok(!line.includes('\u200d') || line.includes(family), `ZWJ emoji cluster was broken: ${JSON.stringify(emojiLines)}`);
+  }
+
+  // Combining marks: maxWidth=25 fits 1 grapheme (20px) but naive codepoint loop splits base 'e' from '\u0301'
+  const combiningInput = 'e\u0301'.repeat(5);
+  const combiningLines = wrapTextLines(ctx, combiningInput, 25);
+  assert.equal(combiningLines.join(''), combiningInput);
+  for (const line of combiningLines) {
+    assert.ok(!line.startsWith('\u0301'), `Combining mark detached at start of line: ${JSON.stringify(combiningLines)}`);
+  }
+});
+
+test('wrapTextLines property-based test: preserves non-space characters, bounds widths, and avoids lone surrogates', () => {
+  clearLayoutCaches();
+  // Deterministic Mulberry32 PRNG
+  let seed = 0x5eed1234;
+  const nextRand = () => {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+
+  const fragments = [
+    '夜空', '光る星', '追いかけて', 'グスングスン', 'ヒトカラ', 'いいんじゃない？',
+    '\u3000', ' ', '  ', '、', '。', '！？', '……', '（笑）', '(yeah)',
+    'melody', 'forever', 'starlight', '별빛', '밤하늘', '星光闪烁', 'ดวงดาว',
+    '👨‍👩‍👧‍👦', 'e\u0301', '100%', '\n'
+  ];
+
+  const ctx = createProportionalCtx(20);
+  for (let trial = 0; trial < 150; trial++) {
+    const count = 2 + Math.floor(nextRand() * 10);
+    let text = '';
+    for (let i = 0; i < count; i++) {
+      text += fragments[Math.floor(nextRand() * fragments.length)];
+    }
+    const maxWidth = 60 + Math.floor(nextRand() * 240);
+    const lines = wrapTextLines(ctx, text, maxWidth);
+
+    assert.ok(Array.isArray(lines) && lines.length >= 1, `Trial ${trial}: expected non-empty lines array`);
+    for (const line of lines) {
+      assert.ok(!hasLoneSurrogate(line), `Trial ${trial}: lone surrogate found in "${line}"`);
+      const graphemes = splitGraphemesForTest(line);
+      if (graphemes.length > 1) {
+        assert.ok(
+          ctx.measureText(line).width <= maxWidth + 1e-6,
+          `Trial ${trial}: line "${line}" (${ctx.measureText(line).width}px) exceeded maxWidth=${maxWidth}px`
+        );
+      }
+    }
+
+    const expectedNonSpace = text.replace(/[\r\n \t\u3000]/g, '');
+    const actualNonSpace = lines.join('').replace(/[\r\n \t\u3000]/g, '');
+    assert.equal(
+      actualNonSpace,
+      expectedNonSpace,
+      `Trial ${trial}: non-space content mismatch for input=${JSON.stringify(text)}`
+    );
+  }
+});
