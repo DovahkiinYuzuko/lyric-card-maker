@@ -1,4 +1,5 @@
 import { renderLyricCardToContext, clearRendererCaches } from './canvas-renderer.js';
+import { loadCustomFontFromBuffer } from './font-loader.js';
 import {
   MEDIABUNNY_URL,
   buildExportFramePlan,
@@ -13,6 +14,25 @@ const VP9_CODEC_STRING = 'vp09.00.41.08';
 
 let aborted = false;
 let mediabunnyPromise = null;
+const loadedWorkerFontFamilies = new Set();
+
+async function ensureWorkerCustomFont(customFont) {
+  if (!customFont || !customFont.family || !(customFont.buffer instanceof ArrayBuffer)) {
+    return;
+  }
+  if (loadedWorkerFontFamilies.has(customFont.family)) {
+    return;
+  }
+  try {
+    await loadCustomFontFromBuffer({
+      buffer: customFont.buffer,
+      family: customFont.family
+    });
+    loadedWorkerFontFamilies.add(customFont.family);
+  } catch (_err) {
+    // Fall back to preset font stack if FontFace registration fails in Worker
+  }
+}
 
 function loadMediabunnyInWorker(url) {
   if (!mediabunnyPromise) {
@@ -403,6 +423,7 @@ async function runWorkerOfflineExport({ snapshot, bgType, mediabunnyUrl }) {
   let reusedFrames = 0;
 
   try {
+    await ensureWorkerCustomFont(snapshot.customFont);
     const mb = await loadMediabunnyInWorker(mediabunnyUrl);
     if (!mb || !mb.Output || !mb.BufferTarget || !mb.WebMOutputFormat || !mb.CanvasSource) {
       self.postMessage({
@@ -573,6 +594,7 @@ async function runWorkerOfflineExport({ snapshot, bgType, mediabunnyUrl }) {
 async function runEncodeSegment({ segmentIndex, indices, framePlan, snapshot, bgType }) {
   aborted = false;
   const segStart = performance.now();
+  await ensureWorkerCustomFont(snapshot.customFont);
   const isTransparent = bgType === 'transparent';
   const width = snapshot.width;
   const height = snapshot.height;

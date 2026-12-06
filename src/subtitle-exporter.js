@@ -1,5 +1,5 @@
 import { formatSrtTime } from './lrc-parser.js';
-import { getFontOption, computeTextPlacement, wrapTextLines } from './layout-engine.js';
+import { resolveExoFontBytes, computeTextPlacement, wrapTextLines } from './layout-engine.js';
 import { drawFadeBand } from './canvas-renderer.js';
 import { createLogger } from './logger.js';
 
@@ -71,7 +71,7 @@ export function buildExoBytes(snapshot, { measureCtx } = {}) {
 
   const fps = 30;
   const totalFrames = Math.max(1, Math.ceil(snapshot.totalDuration * fps));
-  const fontCfg = getFontOption(snapshot.fontKey);
+  const exoFont = resolveExoFontBytes(snapshot.fontKey, snapshot.customFont);
   const placement = computeTextPlacement(snapshot);
   const posX = placement.exoPosX;
   const posY = placement.exoPosY;
@@ -94,7 +94,7 @@ export function buildExoBytes(snapshot, { measureCtx } = {}) {
     pushKv(CP932.onMove, '0');
     pushKv(CP932.autoScroll, '0');
     pushAscii(`B=0\r\nI=0\r\ntype=0\r\nautoadjust=0\r\nsoft=1\r\nmonospace=0\r\nalign=${exoAlign}\r\nspacing_x=0\r\nspacing_y=0\r\nprecision=1\r\ncolor=ffffff\r\ncolor2=000000\r\nfont=`);
-    pushBytes(fontCfg.cp932);
+    pushBytes(exoFont.bytes);
     pushCrlf();
     pushAscii(`text=${encodeAviUtlTextHex(wrappedText)}\r\n`);
 

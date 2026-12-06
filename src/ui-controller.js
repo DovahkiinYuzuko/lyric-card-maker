@@ -1,4 +1,5 @@
 import { RESOLUTION_OPTIONS, FONT_OPTIONS, getFontOption } from './layout-engine.js';
+import { filterLocalFonts } from './font-loader.js';
 import { formatTimeShort } from './lrc-parser.js';
 import { APP_STATES } from './state-machine.js';
 
@@ -69,6 +70,15 @@ export function collectElements(doc = document) {
     triggerFont: doc.getElementById('triggerFont'),
     textFont: doc.getElementById('textFont'),
     menuFont: doc.getElementById('menuFont'),
+    inputFontFile: doc.getElementById('inputFontFile'),
+    labelFontFile: doc.querySelector('label[for="inputFontFile"]'),
+    btnOpenLocalFonts: doc.getElementById('btnOpenLocalFonts'),
+    btnClearCustomFont: doc.getElementById('btnClearCustomFont'),
+    localFontModalBackdrop: doc.getElementById('localFontModalBackdrop'),
+    btnCloseLocalFont: doc.getElementById('btnCloseLocalFont'),
+    inputLocalFontSearch: doc.getElementById('inputLocalFontSearch'),
+    localFontCount: doc.getElementById('localFontCount'),
+    localFontList: doc.getElementById('localFontList'),
     customResGrid: doc.getElementById('customResGrid'),
     inputCustomW: doc.getElementById('inputCustomW'),
     inputCustomH: doc.getElementById('inputCustomH'),
@@ -120,6 +130,9 @@ export function createUiController({ el, getT, onSeekCue, doc } = {}) {
   let noticeTimer = null;
   let exportLocked = false;
   let previousHelpFocus = null;
+  let previousLocalFontFocus = null;
+  let localFontItems = [];
+  let localFontSelectHandler = null;
 
   const t = (key, params) => getT()(key, params);
   const getOwnerDoc = () => doc || (el.helpModalBackdrop && el.helpModalBackdrop.ownerDocument) || (typeof document !== 'undefined' ? document : null);
@@ -142,6 +155,9 @@ export function createUiController({ el, getT, onSeekCue, doc } = {}) {
     el.btnAlignRight,
     el.triggerRes,
     el.triggerFont,
+    el.inputFontFile,
+    el.btnOpenLocalFonts,
+    el.btnClearCustomFont,
     el.inputCustomW,
     el.inputCustomH,
     el.rangeBgOpacity,
@@ -168,7 +184,8 @@ export function createUiController({ el, getT, onSeekCue, doc } = {}) {
   const lockableLabels = [
     el.labelBgImage,
     el.labelAudio,
-    el.labelLrcFile
+    el.labelLrcFile,
+    el.labelFontFile
   ].filter(Boolean);
 
   function showNotice(msg, { isError = false } = {}) {
@@ -279,8 +296,15 @@ export function createUiController({ el, getT, onSeekCue, doc } = {}) {
     el.inputCustomW.value = String(state.width);
     el.inputCustomH.value = String(state.height);
 
-    const fontOpt = getFontOption(state.fontKey);
-    el.textFont.textContent = t(fontOpt.labelKey);
+    const fontOpt = getFontOption(state.fontKey, state.customFont);
+    if (state.customFont && state.customFont.displayName) {
+      el.textFont.textContent = t('style.customFontLabel', { name: state.customFont.displayName });
+    } else {
+      el.textFont.textContent = t(fontOpt.labelKey);
+    }
+    if (el.btnClearCustomFont) {
+      el.btnClearCustomFont.hidden = !state.customFont;
+    }
   }
 
   function syncPlayIcon(isPlaying) {
@@ -402,11 +426,11 @@ export function createUiController({ el, getT, onSeekCue, doc } = {}) {
     trigger.setAttribute('aria-expanded', 'true');
   }
 
-  function handleHelpModalKeydown(e) {
+  function trapTabInsideModal(e, backdrop) {
     if (e.key !== 'Tab') return;
-    if (!el.helpModalBackdrop || el.helpModalBackdrop.hidden) return;
+    if (!backdrop || backdrop.hidden) return;
     const ownerDoc = getOwnerDoc();
-    const focusables = getFocusableElements(el.helpModalBackdrop);
+    const focusables = getFocusableElements(backdrop);
     if (focusables.length === 0) {
       e.preventDefault();
       return;
@@ -421,8 +445,8 @@ export function createUiController({ el, getT, onSeekCue, doc } = {}) {
       return;
     }
 
-    const isInside = typeof el.helpModalBackdrop.contains === 'function'
-      ? el.helpModalBackdrop.contains(active)
+    const isInside = typeof backdrop.contains === 'function'
+      ? backdrop.contains(active)
       : focusables.includes(active);
     if (e.shiftKey) {
       if (!isInside || active === first) {
@@ -432,6 +456,116 @@ export function createUiController({ el, getT, onSeekCue, doc } = {}) {
     } else if (!isInside || active === last) {
       e.preventDefault();
       first.focus();
+    }
+  }
+
+  function handleHelpModalKeydown(e) {
+    trapTabInsideModal(e, el.helpModalBackdrop);
+  }
+
+  function handleLocalFontModalKeydown(e) {
+    trapTabInsideModal(e, el.localFontModalBackdrop);
+  }
+
+  function isHelpModalOpen() {
+    return Boolean(el.helpModalBackdrop && !el.helpModalBackdrop.hidden);
+  }
+
+  function isLocalFontModalOpen() {
+    return Boolean(el.localFontModalBackdrop && !el.localFontModalBackdrop.hidden);
+  }
+
+  function renderLocalFontList(query = '') {
+    if (!el.localFontList) return;
+    const filtered = filterLocalFonts(localFontItems, query);
+    if (el.localFontCount) {
+      el.localFontCount.textContent = t('localFontModal.count', {
+        shown: filtered.length,
+        total: localFontItems.length
+      });
+    }
+    if (typeof el.localFontList.ownerDocument === 'object' && el.localFontList.ownerDocument && typeof el.localFontList.ownerDocument.createElement === 'function') {
+      const ownerDoc = el.localFontList.ownerDocument;
+      el.localFontList.innerHTML = '';
+      if (filtered.length === 0) {
+        const empty = ownerDoc.createElement('div');
+        empty.className = 'local-font-empty';
+        empty.textContent = t('localFontModal.empty');
+        el.localFontList.appendChild(empty);
+        return;
+      }
+      const frag = typeof ownerDoc.createDocumentFragment === 'function' ? ownerDoc.createDocumentFragment() : null;
+      const target = frag || el.localFontList;
+      filtered.forEach((item) => {
+        const btn = ownerDoc.createElement('button');
+        btn.type = 'button';
+        btn.className = 'local-font-option';
+        btn.setAttribute('role', 'option');
+        btn.textContent = item.family;
+        btn.style.fontFamily = `"${item.family.replace(/["\\]/g, '')}", sans-serif`;
+        btn.addEventListener('click', () => {
+          const handler = localFontSelectHandler;
+          closeLocalFontModal();
+          if (typeof handler === 'function') {
+            handler(item);
+          }
+        });
+        target.appendChild(btn);
+      });
+      if (frag) el.localFontList.appendChild(frag);
+    }
+  }
+
+  function handleLocalFontSearchInput(e) {
+    renderLocalFontList(e && e.target ? e.target.value : '');
+  }
+
+  function openLocalFontModal(fonts = [], { onSelect } = {}) {
+    if (!el.localFontModalBackdrop || !el.localFontModalBackdrop.hidden) return;
+    const ownerDoc = getOwnerDoc();
+    previousLocalFontFocus = ownerDoc ? ownerDoc.activeElement : null;
+    localFontItems = Array.isArray(fonts) ? fonts : [];
+    localFontSelectHandler = typeof onSelect === 'function' ? onSelect : null;
+    closeAllMenus();
+    if (el.inputLocalFontSearch) {
+      el.inputLocalFontSearch.value = '';
+      if (typeof el.inputLocalFontSearch.addEventListener === 'function') {
+        el.inputLocalFontSearch.addEventListener('input', handleLocalFontSearchInput);
+      }
+    }
+    renderLocalFontList('');
+    el.localFontModalBackdrop.hidden = false;
+    if (el.pageShell) {
+      el.pageShell.inert = true;
+    }
+    if (ownerDoc && typeof ownerDoc.addEventListener === 'function') {
+      ownerDoc.addEventListener('keydown', handleLocalFontModalKeydown);
+    }
+    if (el.inputLocalFontSearch && typeof el.inputLocalFontSearch.focus === 'function') {
+      el.inputLocalFontSearch.focus();
+    } else if (el.btnCloseLocalFont && typeof el.btnCloseLocalFont.focus === 'function') {
+      el.btnCloseLocalFont.focus();
+    }
+  }
+
+  function closeLocalFontModal() {
+    if (!el.localFontModalBackdrop || el.localFontModalBackdrop.hidden) return;
+    const ownerDoc = getOwnerDoc();
+    el.localFontModalBackdrop.hidden = true;
+    if (el.pageShell && !isHelpModalOpen()) {
+      el.pageShell.inert = false;
+    }
+    if (ownerDoc && typeof ownerDoc.removeEventListener === 'function') {
+      ownerDoc.removeEventListener('keydown', handleLocalFontModalKeydown);
+    }
+    if (el.inputLocalFontSearch && typeof el.inputLocalFontSearch.removeEventListener === 'function') {
+      el.inputLocalFontSearch.removeEventListener('input', handleLocalFontSearchInput);
+    }
+    localFontSelectHandler = null;
+    const restoreTarget = previousLocalFontFocus;
+    previousLocalFontFocus = null;
+    if (restoreTarget && restoreTarget.isConnected !== false && typeof restoreTarget.focus === 'function') {
+      restoreTarget.focus();
     }
   }
 
@@ -510,6 +644,10 @@ export function createUiController({ el, getT, onSeekCue, doc } = {}) {
     openSelectMenu,
     openHelpModal,
     closeHelpModal,
+    isHelpModalOpen,
+    openLocalFontModal,
+    closeLocalFontModal,
+    isLocalFontModalOpen,
     setupTocObserver
   };
 }

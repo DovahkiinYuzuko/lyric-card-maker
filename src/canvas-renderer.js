@@ -270,7 +270,7 @@ export function renderLyricCardToContext(targetCtx, w, h, t, bgType, renderConfi
   const cues = renderConfig.cues;
   if (!cues || cues.length === 0) return -1;
 
-  const fontCfg = getFontOption(renderConfig.fontKey);
+  const fontCfg = getFontOption(renderConfig.fontKey, renderConfig.customFont);
   const placement = computeTextPlacement({
     width: w,
     height: h,

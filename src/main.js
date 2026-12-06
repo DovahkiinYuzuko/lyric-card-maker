@@ -2,8 +2,15 @@ import { resolveLocaleCandidates, loadLocaleBundle, applyI18nToDocument } from '
 import { createLogger } from './logger.js';
 import { APP_STATES, createLifecycleFsm } from './state-machine.js';
 import { parseLrc, decodeLrcBytes, formatTimeShort } from './lrc-parser.js';
-import { DEFAULT_STYLE, getFontOption, initBudouX, createRenderSnapshot } from './layout-engine.js';
-import { renderLyricCardToContext } from './canvas-renderer.js';
+import { DEFAULT_STYLE, getFontOption, resolveExoFontBytes, initBudouX, clearLayoutCaches, createRenderSnapshot } from './layout-engine.js';
+import { renderLyricCardToContext, clearRendererCaches } from './canvas-renderer.js';
+import {
+  buildCustomFontFamilyName,
+  stripFontFileExtension,
+  loadCustomFontFromBuffer,
+  isLocalFontAccessSupported,
+  queryAvailableLocalFonts
+} from './font-loader.js';
 import { exportVideo } from './video-exporter.js';
 import { buildSrt, buildExoBytes, exportBackgroundBandPng, triggerDownload } from './subtitle-exporter.js';
 import { createSilentClockSource, createHtmlAudioSource } from './media-source.js';
@@ -32,6 +39,9 @@ const state = {
   activeCueIndex: -1,
   cancelExportFn: null
 };
+
+let customFontSeq = 0;
+let activeCustomFontHandle = null;
 
 const fsm = createLifecycleFsm(APP_STATES.IDLE);
 
@@ -305,6 +315,106 @@ function readLrcFile(file) {
   reader.readAsArrayBuffer(file);
 }
 
+function clearActiveCustomFont({ silent = false } = {}) {
+  if (activeCustomFontHandle) {
+    activeCustomFontHandle.dispose();
+    activeCustomFontHandle = null;
+  }
+  state.customFont = null;
+  if (el.inputFontFile) {
+    el.inputFontFile.value = '';
+  }
+  clearLayoutCaches();
+  clearRendererCaches();
+  ui.syncSliders(state);
+  ui.syncSpecAndToggles(state);
+  renderPreview();
+  if (!silent) {
+    ui.showNotice(t('notice.customFontCleared'));
+  }
+}
+
+async function applyCustomFontBuffer({ buffer, displayName, source }) {
+  log.enter('applyCustomFontBuffer', { displayName, source, byteLength: buffer ? buffer.byteLength : 0 });
+  const family = buildCustomFontFamilyName(++customFontSeq);
+  try {
+    const handle = await loadCustomFontFromBuffer({ buffer, family });
+    if (activeCustomFontHandle) {
+      activeCustomFontHandle.dispose();
+    }
+    activeCustomFontHandle = handle;
+    state.customFont = {
+      source,
+      family,
+      displayName,
+      buffer: buffer.slice(0)
+    };
+    clearLayoutCaches();
+    clearRendererCaches();
+    ui.syncSliders(state);
+    ui.syncSpecAndToggles(state);
+    renderPreview();
+    log.success('applyCustomFontBuffer', { displayName, source, family });
+    ui.showNotice(t('notice.customFontLoaded', { name: displayName }));
+  } catch (err) {
+    log.failure('applyCustomFontBuffer', err, { displayName, source });
+    ui.showNotice(t('notice.customFontLoadFailed'), { isError: true });
+  }
+}
+
+async function loadFontFile(file) {
+  if (!file) return;
+  try {
+    const buffer = await file.arrayBuffer();
+    const displayName = stripFontFileExtension(file.name);
+    await applyCustomFontBuffer({ buffer, displayName, source: 'file' });
+  } catch (err) {
+    log.failure('loadFontFile', err, { name: file.name });
+    ui.showNotice(t('notice.customFontLoadFailed'), { isError: true });
+  } finally {
+    if (el.inputFontFile) {
+      el.inputFontFile.value = '';
+    }
+  }
+}
+
+async function openLocalFontsPicker() {
+  if (fsm.isLocked()) return;
+  if (!isLocalFontAccessSupported(window)) {
+    ui.showNotice(t('notice.localFontsUnavailable'), { isError: true });
+    return;
+  }
+  try {
+    const fonts = await queryAvailableLocalFonts({ logger: createLogger('font-loader') });
+    if (fonts.length === 0) {
+      ui.showNotice(t('notice.localFontsEmpty'), { isError: true });
+      return;
+    }
+    ui.openLocalFontModal(fonts, {
+      onSelect: async (item) => {
+        try {
+          const blob = await item.raw.blob();
+          const buffer = await blob.arrayBuffer();
+          await applyCustomFontBuffer({
+            buffer,
+            displayName: item.family,
+            source: 'local'
+          });
+        } catch (err) {
+          log.failure('selectLocalFont', err, { family: item.family });
+          ui.showNotice(t('notice.customFontLoadFailed'), { isError: true });
+        }
+      }
+    });
+  } catch (err) {
+    const isDenied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
+    ui.showNotice(
+      t(isDenied ? 'notice.localFontsPermissionDenied' : 'notice.localFontsUnavailable'),
+      { isError: true }
+    );
+  }
+}
+
 function applyCustomResolution() {
   if (fsm.isLocked()) return;
   let w = Math.max(240, Math.min(3840, parseInt(el.inputCustomW.value, 10) || 1920));
@@ -344,11 +454,47 @@ function bindEvents() {
     e.stopPropagation();
     ui.openSelectMenu('font', state.fontKey, (val) => {
       state.fontKey = val;
-      ui.syncSliders(state);
-      ui.syncSpecAndToggles(state);
-      renderPreview();
+      if (state.customFont) {
+        clearActiveCustomFont({ silent: true });
+      } else {
+        clearLayoutCaches();
+        clearRendererCaches();
+        ui.syncSliders(state);
+        ui.syncSpecAndToggles(state);
+        renderPreview();
+      }
     });
   });
+
+  if (el.inputFontFile) {
+    el.inputFontFile.addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file || fsm.isLocked()) return;
+      loadFontFile(file);
+    });
+  }
+
+  if (el.btnOpenLocalFonts) {
+    el.btnOpenLocalFonts.addEventListener('click', () => {
+      openLocalFontsPicker();
+    });
+  }
+
+  if (el.btnClearCustomFont) {
+    el.btnClearCustomFont.addEventListener('click', () => {
+      if (fsm.isLocked()) return;
+      clearActiveCustomFont();
+    });
+  }
+
+  if (el.btnCloseLocalFont) {
+    el.btnCloseLocalFont.addEventListener('click', ui.closeLocalFontModal);
+  }
+  if (el.localFontModalBackdrop) {
+    el.localFontModalBackdrop.addEventListener('click', (e) => {
+      if (e.target === el.localFontModalBackdrop) ui.closeLocalFontModal();
+    });
+  }
 
   el.btnCloseSheet.addEventListener('click', ui.closeAllMenus);
   el.mobileSheetBackdrop.addEventListener('click', (e) => {
@@ -368,11 +514,12 @@ function bindEvents() {
     if (e.key === 'Escape') {
       ui.closeAllMenus();
       ui.closeHelpModal();
+      ui.closeLocalFontModal();
       return;
     }
     const tag = (e.target && e.target.tagName) || '';
     if (tag === 'TEXTAREA' || tag === 'INPUT') return;
-    if (!el.helpModalBackdrop.hidden) return;
+    if (ui.isHelpModalOpen() || ui.isLocalFontModalOpen()) return;
     if (e.code === 'Space') {
       if (fsm.isLocked()) return;
       e.preventDefault();
@@ -530,7 +677,16 @@ function bindEvents() {
   });
 
   el.btnResetStyle.addEventListener('click', () => {
+    if (activeCustomFontHandle) {
+      activeCustomFontHandle.dispose();
+      activeCustomFontHandle = null;
+    }
+    if (el.inputFontFile) {
+      el.inputFontFile.value = '';
+    }
     Object.assign(state, DEFAULT_STYLE);
+    clearLayoutCaches();
+    clearRendererCaches();
     ui.syncSliders(state);
     ui.syncSpecAndToggles(state);
     rebuildFromLrc();
@@ -575,7 +731,7 @@ function bindEvents() {
     const measureCanvas = document.createElement('canvas');
     const measureCtx = measureCanvas.getContext('2d');
     if (measureCtx) {
-      const fontCfg = getFontOption(snapshot.fontKey);
+      const fontCfg = getFontOption(snapshot.fontKey, snapshot.customFont);
       measureCtx.font = `700 ${Math.round(snapshot.fontSize * 1.12)}px ${fontCfg.css}`;
     }
     return measureCtx;
@@ -606,10 +762,21 @@ function bindEvents() {
     }
     const snapshot = createRenderSnapshot(state);
     const measureCtx = createSubtitleMeasureContext(snapshot);
+    const exoFont = resolveExoFontBytes(snapshot.fontKey, snapshot.customFont);
     const blob = new Blob([buildExoBytes(snapshot, { measureCtx })], { type: 'application/octet-stream' });
     triggerDownload(blob, `${snapshot.title}_aviutl.exo`);
-    log.success('exportExo', { title: snapshot.title, cues: snapshot.cues.length });
-    ui.showNotice(t('notice.exoSaved'));
+    log.success('exportExo', {
+      title: snapshot.title,
+      cues: snapshot.cues.length,
+      exoFont: exoFont.resolvedName,
+      usedFallback: exoFont.usedFallback
+    });
+    if (exoFont.usedFallback) {
+      const fallbackLabel = t(getFontOption(snapshot.fontKey).labelKey);
+      ui.showNotice(t('notice.exoSavedWithFallback', { font: fallbackLabel }));
+    } else {
+      ui.showNotice(t('notice.exoSaved'));
+    }
   });
 
   el.btnExportBgPng.addEventListener('click', () => {
@@ -631,6 +798,10 @@ async function boot() {
 
   bindEvents();
   ui.setupTocObserver(document);
+
+  if (el.btnOpenLocalFonts) {
+    el.btnOpenLocalFonts.hidden = !isLocalFontAccessSupported(window);
+  }
 
   el.audioStatusText.textContent = t('preview.audioNone');
   state.lrcText = t('sample.lrc');

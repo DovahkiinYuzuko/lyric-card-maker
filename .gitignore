@@ -29,6 +29,7 @@
 !src/state-machine.js
 !src/lrc-parser.js
 !src/layout-engine.js
+!src/font-loader.js
 !src/canvas-renderer.js
 !src/video-exporter.js
 !src/export-worker.js
@@ -44,6 +45,7 @@
 !tests/media-source.test.mjs
 !tests/lrc-parser.test.mjs
 !tests/layout-engine.test.mjs
+!tests/font-loader.test.mjs
 !tests/subtitle-exporter.test.mjs
 !tests/canvas-renderer.test.mjs
 !tests/ui-controller.test.mjs
