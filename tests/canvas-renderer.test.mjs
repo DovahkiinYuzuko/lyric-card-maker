@@ -246,6 +246,8 @@ test('renderLyricCardToContext caches fade band and 2-state lyric block sprites 
     drawFadeBand(targetCtx, 1920, 1080, config);
     const fadeCreatedCount = createdCanvases.length;
     assert.equal(fadeCreatedCount, 1);
+    assert.equal(createdCanvases[0].height, 1, 'fade band cache should allocate 1px height');
+    assert.equal(drawImageCalls[0].args[3], 1080, 'fade band should stretch vertically to full height');
 
     renderLyricCardToContext(targetCtx, 1920, 1080, 1.5, 'transparent', config);
     const countAfterFrame1 = createdCanvases.length;
@@ -268,4 +270,28 @@ test('renderLyricCardToContext caches fade band and 2-state lyric block sprites 
       globalThis.OffscreenCanvas = OriginalOffscreenCanvas;
     }
   }
+});
+
+test('drawPreviewBackdrop falls back cleanly when bgImage has zero dimensions', () => {
+  const drawCalls = [];
+  const fillCalls = [];
+  const ctx = {
+    fillStyle: '',
+    createLinearGradient() {
+      return { addColorStop() {} };
+    },
+    createRadialGradient() {
+      return { addColorStop() {} };
+    },
+    drawImage(...args) {
+      drawCalls.push(args);
+    },
+    fillRect(...args) {
+      fillCalls.push(args);
+    }
+  };
+
+  drawPreviewBackdrop(ctx, 1280, 720, { bgMode: 'image', bgImage: { width: 0, height: 0 } });
+  assert.equal(drawCalls.length, 0);
+  assert.ok(fillCalls.length >= 1);
 });

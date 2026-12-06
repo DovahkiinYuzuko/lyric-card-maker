@@ -46,3 +46,19 @@ test('createLogger emits structured ENTER, SUCCESS, WARN, INFO, and FAILURE entr
   assert.equal(calls[3].args[1].error.message, 'encode failed');
   assert.equal(calls[3].args[1].frameIndex, 12);
 });
+
+test('createLogger binds console as receiver when falling back from partial sink', () => {
+  const originalWarn = console.warn;
+  let capturedThis = null;
+  console.warn = function () {
+    capturedThis = this;
+  };
+  try {
+    const partialSink = { info() {} };
+    const log = createLogger('test', partialSink);
+    log.warn('fallback check');
+    assert.equal(capturedThis, console);
+  } finally {
+    console.warn = originalWarn;
+  }
+});

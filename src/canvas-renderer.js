@@ -89,16 +89,16 @@ export function drawFadeBand(targetCtx, w, h, style) {
 
   const drawX = style.position === 'left' ? 0 : (w - bandW);
   if (typeof targetCtx.drawImage === 'function') {
-    const cacheKey = `${bandW}|${h}|${alpha}|${style.position}`;
+    const cacheKey = `${bandW}|${alpha}|${style.position}`;
     let cached = fadeBandCache.get(cacheKey);
     if (cached) {
       fadeBandCache.delete(cacheKey);
       fadeBandCache.set(cacheKey, cached);
-      targetCtx.drawImage(cached, drawX, 0);
+      targetCtx.drawImage(cached, drawX, 0, bandW, h);
       return;
     }
 
-    const scratch = createScratchCanvas(bandW, h);
+    const scratch = createScratchCanvas(bandW, 1);
     const sctx = scratch ? scratch.getContext('2d') : null;
     if (scratch && sctx) {
       const grad = style.position === 'left'
@@ -108,9 +108,9 @@ export function drawFadeBand(targetCtx, w, h, style) {
       grad.addColorStop(0.68, `rgba(0, 0, 0, ${(alpha * 0.82).toFixed(3)})`);
       grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
       sctx.fillStyle = grad;
-      sctx.fillRect(0, 0, bandW, h);
+      sctx.fillRect(0, 0, bandW, 1);
       setBoundedMapEntry(fadeBandCache, cacheKey, scratch, FADE_BAND_CACHE_LIMIT);
-      targetCtx.drawImage(scratch, drawX, 0);
+      targetCtx.drawImage(scratch, drawX, 0, bandW, h);
       return;
     }
   }
@@ -135,7 +135,7 @@ export function drawFadeBand(targetCtx, w, h, style) {
 }
 
 export function drawPreviewBackdrop(targetCtx, w, h, bgConfig) {
-  if (bgConfig.bgMode === 'image' && bgConfig.bgImage) {
+  if (bgConfig.bgMode === 'image' && bgConfig.bgImage && bgConfig.bgImage.width > 0 && bgConfig.bgImage.height > 0) {
     const img = bgConfig.bgImage;
     const scale = Math.max(w / img.width, h / img.height);
     const dw = img.width * scale;

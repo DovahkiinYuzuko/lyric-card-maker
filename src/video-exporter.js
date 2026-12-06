@@ -13,6 +13,7 @@ let mediabunnyPromise = null;
 function loadMediabunny(logger) {
   if (!mediabunnyPromise) {
     mediabunnyPromise = import(MEDIABUNNY_URL).catch((err) => {
+      mediabunnyPromise = null;
       logger.warn('mediabunny import failed; falling back to MediaRecorder', {
         reason: err instanceof Error ? err.message : String(err)
       });
@@ -409,6 +410,14 @@ async function runParallelWorkerExport({
     const finalizeMs = performance.now() - finStart;
     const totalMs = performance.now() - totalStart;
 
+    if (aborted) {
+      onCancelReady(null);
+      fsm.resetToIdle('parallel worker export canceled after finalize');
+      logger.info('Parallel worker export canceled after finalize');
+      onCanceled();
+      return 'done';
+    }
+
     const buffer = target.buffer;
     if (!buffer || buffer.byteLength === 0) {
       onCancelReady(null);
@@ -652,6 +661,7 @@ async function runOfflineExport({
   });
 
   let source = null;
+  let sourceClosed = false;
   let usedOptions = null;
   try {
     const encoderOpts = resolveExportEncoderOptions(mb, { isTransparent });
@@ -664,6 +674,7 @@ async function runOfflineExport({
       if (aborted) {
         try {
           source.close();
+          sourceClosed = true;
         } catch (closeErr) {
           logger.warn('Failed to close CanvasSource during cancel', {
             reason: closeErr instanceof Error ? closeErr.message : String(closeErr)
@@ -704,6 +715,7 @@ async function runOfflineExport({
 
     const finStart = performance.now();
     source.close();
+    sourceClosed = true;
     await output.finalize();
     const finalizeMs = performance.now() - finStart;
     const totalMs = performance.now() - totalStart;
@@ -741,11 +753,20 @@ async function runOfflineExport({
       return 'done';
     }
 
+    onCancelReady(null);
     logger.warn('Offline export produced empty buffer; falling back to MediaRecorder');
     return 'fallback';
   } catch (err) {
+    if (source && !sourceClosed) {
+      try {
+        source.close();
+        sourceClosed = true;
+      } catch (_closeErr) {
+        // Ignore close error during fallback
+      }
+    }
+    onCancelReady(null);
     if (aborted) {
-      onCancelReady(null);
       fsm.resetToIdle('offline export canceled during error');
       logger.info('Offline export canceled during error', {
         reason: err instanceof Error ? err.message : String(err)
@@ -791,13 +812,25 @@ function runRealtimeFallback({
   const mimeCandidates = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
   const mimeType = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
 
+  let stream = null;
   let recorder;
+  const stopStreamTracks = () => {
+    if (!stream) return;
+    try {
+      stream.getTracks().forEach((track) => track.stop());
+    } catch (_e) {
+      // Ignore track stop errors
+    }
+    stream = null;
+  };
+
   try {
-    const stream = offCanvas.captureStream(30);
+    stream = offCanvas.captureStream(30);
     recorder = mimeType
       ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 6000000 })
       : new MediaRecorder(stream);
   } catch (err) {
+    stopStreamTracks();
     onCancelReady(null);
     fsm.resetToIdle('MediaRecorder initialization failed');
     logger.failure('exportVideoRealtimeFallback', err, { mimeType });
@@ -822,6 +855,7 @@ function runRealtimeFallback({
     failed = true;
     const err = ev && ev.error ? ev.error : new Error('MediaRecorder error');
     if (recRafId !== null) cancelAnimationFrame(recRafId);
+    stopStreamTracks();
     onCancelReady(null);
     fsm.resetToIdle('MediaRecorder error');
     logger.failure('exportVideoRealtimeFallback', err, { mimeType });
@@ -830,6 +864,7 @@ function runRealtimeFallback({
 
   recorder.onstop = () => {
     if (recRafId !== null) cancelAnimationFrame(recRafId);
+    stopStreamTracks();
     onCancelReady(null);
     fsm.resetToIdle(aborted ? 'realtime export canceled' : 'realtime export stopped');
     if (failed) return;
@@ -870,6 +905,7 @@ function runRealtimeFallback({
     if (recorder.state !== 'inactive') {
       recorder.stop();
     } else {
+      stopStreamTracks();
       onCancelReady(null);
       fsm.resetToIdle('realtime export already inactive');
       onCanceled();
@@ -880,12 +916,21 @@ function runRealtimeFallback({
   renderLyricCardToContext(octx, snapshot.width, snapshot.height, 0, bgType, snapshot);
   renderMs += performance.now() - firstStart;
   renderedFrames++;
-  recorder.start(250);
+  try {
+    recorder.start(250);
+  } catch (err) {
+    stopStreamTracks();
+    onCancelReady(null);
+    fsm.resetToIdle('MediaRecorder start failed');
+    logger.failure('exportVideoRealtimeFallback', err, { mimeType });
+    onError('startFailed', err);
+    return;
+  }
 
   const step = (now) => {
     if (aborted || failed) return;
     const elapsed = (now - startWall) / 1000;
-    const clamped = Math.min(elapsed, totalDur);
+    const clamped = Math.max(0, Math.min(elapsed, totalDur));
     const rStart = performance.now();
     renderLyricCardToContext(octx, snapshot.width, snapshot.height, clamped, bgType, snapshot);
     renderMs += performance.now() - rStart;

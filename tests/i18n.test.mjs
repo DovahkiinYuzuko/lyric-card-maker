@@ -12,7 +12,8 @@ import {
   formatMessage,
   createTranslator,
   collectLeafKeys,
-  loadLocaleBundle
+  loadLocaleBundle,
+  applyI18nToDocument
 } from '../src/i18n.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -108,4 +109,26 @@ test('all locale JSON files under locales/ match locales/en.json (SSoT) keys and
       assert.deepEqual(vars, enVars, `Placeholders mismatch in ${file} at key "${key}"`);
     }
   }
+});
+
+test('applyI18nToDocument strips disallowed HTML tags and attributes in data-i18n-html', () => {
+  const htmlNode = {
+    getAttribute: (name) => (name === 'data-i18n-html' ? 'unsafe' : null),
+    innerHTML: ''
+  };
+  const doc = {
+    documentElement: { lang: '' },
+    title: '',
+    querySelectorAll: (sel) => (sel === '[data-i18n-html]' ? [htmlNode] : [])
+  };
+  const dict = {
+    meta: { title: 'Test' },
+    unsafe: 'OK<wbr><strong>Bold</strong><span class="inline-code">code</span><img src="x" onerror="alert(1)"><script>evil()</script>'
+  };
+  const t = createTranslator(dict, dict);
+  applyI18nToDocument(doc, 'en', t);
+  assert.doesNotMatch(htmlNode.innerHTML, /<img|<script|onerror/i);
+  assert.match(htmlNode.innerHTML, /<wbr>/);
+  assert.match(htmlNode.innerHTML, /<strong>Bold<\/strong>/);
+  assert.match(htmlNode.innerHTML, /<span class="inline-code">code<\/span>/);
 });

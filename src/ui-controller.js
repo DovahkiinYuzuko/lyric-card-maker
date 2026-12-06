@@ -562,6 +562,10 @@ export function createUiController({ el, getT, onSeekCue, doc } = {}) {
       el.inputLocalFontSearch.removeEventListener('input', handleLocalFontSearchInput);
     }
     localFontSelectHandler = null;
+    localFontItems = [];
+    if (el.localFontList) {
+      el.localFontList.innerHTML = '';
+    }
     const restoreTarget = previousLocalFontFocus;
     previousLocalFontFocus = null;
     if (restoreTarget && restoreTarget.isConnected !== false && typeof restoreTarget.focus === 'function') {

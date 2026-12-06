@@ -116,3 +116,34 @@ test('buildExoBytes writes ASCII local font name directly and falls back to pres
   const fileView = Buffer.from(fileBytes).toString('latin1');
   assert.doesNotMatch(fileView, /font=CustomFileFont\r\n/);
 });
+
+test('buildExoBytes avoids overlapping layer=1 frame ranges and keeps end <= length', () => {
+  const snapshot = {
+    ...DEFAULT_STYLE,
+    totalDuration: 10.0,
+    cues: [
+      { id: 1, start: 0.0, end: 0.01, text: 'First' },
+      { id: 2, start: 0.01, end: 1.0, text: 'Second' },
+      { id: 3, start: 9.99, end: 10.0, text: 'Tail' }
+    ]
+  };
+
+  const bytes = buildExoBytes(snapshot);
+  const asciiView = Buffer.from(bytes).toString('latin1');
+  const lenMatch = asciiView.match(/length=(\d+)\r\n/);
+  assert.ok(lenMatch, 'Expected [exedit] length');
+  const totalFrames = Number(lenMatch[1]);
+
+  const ranges = [...asciiView.matchAll(/start=(\d+)\r\nend=(\d+)\r\nlayer=1\r\n/g)].map((m) => ({
+    start: Number(m[1]),
+    end: Number(m[2])
+  }));
+  assert.equal(ranges.length, 3);
+  for (let i = 0; i < ranges.length; i++) {
+    assert.ok(ranges[i].start >= 1 && ranges[i].end >= ranges[i].start);
+    assert.ok(ranges[i].end <= totalFrames, `Cue ${i} end=${ranges[i].end} exceeded length=${totalFrames}`);
+    if (i > 0) {
+      assert.ok(ranges[i].start > ranges[i - 1].end, `Cue ${i} overlaps previous cue`);
+    }
+  }
+});

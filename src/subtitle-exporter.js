@@ -70,18 +70,28 @@ export function buildExoBytes(snapshot, { measureCtx } = {}) {
   };
 
   const fps = 30;
-  const totalFrames = Math.max(1, Math.ceil(snapshot.totalDuration * fps));
   const exoFont = resolveExoFontBytes(snapshot.fontKey, snapshot.customFont);
   const placement = computeTextPlacement(snapshot);
   const posX = placement.exoPosX;
   const posY = placement.exoPosY;
   const exoAlign = placement.exoAlign;
 
+  // Precompute non-overlapping layer=1 frame ranges before emitting [exedit]
+  const plannedCues = [];
+  let prevEndFrame = 0;
+  for (let i = 0; i < snapshot.cues.length; i++) {
+    const c = snapshot.cues[i];
+    const startFrame = Math.max(prevEndFrame + 1, Math.round(c.start * fps) + 1);
+    const endFrame = Math.max(startFrame, Math.round(c.end * fps));
+    plannedCues.push({ cue: c, startFrame, endFrame });
+    prevEndFrame = endFrame;
+  }
+
+  const totalFrames = Math.max(1, Math.ceil(snapshot.totalDuration * fps), prevEndFrame);
+
   pushAscii(`[exedit]\r\nwidth=${snapshot.width}\r\nheight=${snapshot.height}\r\nrate=${fps}\r\nscale=1\r\nlength=${totalFrames}\r\naudio_rate=44100\r\naudio_ch=2\r\n`);
 
-  snapshot.cues.forEach((c, idx) => {
-    const startFrame = Math.max(1, Math.round(c.start * fps) + 1);
-    const endFrame = Math.max(startFrame, Math.round(c.end * fps));
+  plannedCues.forEach(({ cue: c, startFrame, endFrame }, idx) => {
     const wrappedText = resolveWrappedCueText(c.text, snapshot, measureCtx);
     pushAscii(`[${idx}]\r\nstart=${startFrame}\r\nend=${endFrame}\r\nlayer=1\r\noverlay=1\r\ncamera=0\r\n`);
 

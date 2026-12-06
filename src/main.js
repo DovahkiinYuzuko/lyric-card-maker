@@ -40,6 +40,7 @@ const state = {
   cancelExportFn: null
 };
 
+let bgImageSeq = 0;
 let customFontSeq = 0;
 let activeCustomFontHandle = null;
 
@@ -224,57 +225,70 @@ async function handleExportVideo(bgType) {
   el.recordProgressFill.style.width = '0%';
   el.recordStatusText.textContent = t('export.preparing');
 
-  await exportVideo({
-    snapshot,
-    bgType,
-    fsm,
-    logger: createLogger('video-exporter'),
-    onCancelReady: (cancelFn) => {
-      state.cancelExportFn = cancelFn;
-    },
-    onProgress: ({ mode, pct, current, total }) => {
-      el.recordProgressFill.style.width = `${pct.toFixed(1)}%`;
-      if (mode === 'offline') {
-        el.recordStatusText.textContent = t('export.progressOffline', {
-          pct: Math.round(pct),
-          current: formatTimeShort(current),
-          total: formatTimeShort(total)
-        });
-      } else {
-        el.recordStatusText.textContent = t('export.progressRealtime', {
-          current: formatTimeShort(current),
-          total: formatTimeShort(total)
-        });
+  try {
+    await exportVideo({
+      snapshot,
+      bgType,
+      fsm,
+      logger: createLogger('video-exporter'),
+      onCancelReady: (cancelFn) => {
+        state.cancelExportFn = cancelFn;
+      },
+      onProgress: ({ mode, pct, current, total }) => {
+        el.recordProgressFill.style.width = `${pct.toFixed(1)}%`;
+        if (mode === 'offline') {
+          el.recordStatusText.textContent = t('export.progressOffline', {
+            pct: Math.round(pct),
+            current: formatTimeShort(current),
+            total: formatTimeShort(total)
+          });
+        } else {
+          el.recordStatusText.textContent = t('export.progressRealtime', {
+            current: formatTimeShort(current),
+            total: formatTimeShort(total)
+          });
+        }
+      },
+      onComplete: ({ blob, filename }) => {
+        finishExportUi();
+        triggerDownload(blob, filename);
+        ui.showNotice(t('notice.videoSaved'));
+      },
+      onCanceled: () => {
+        finishExportUi();
+        ui.showNotice(t('notice.exportCanceled'));
+      },
+      onError: (code) => {
+        finishExportUi();
+        if (code === 'unsupported') {
+          ui.showNotice(t('notice.videoUnsupported'), { isError: true });
+        } else if (code === 'startFailed') {
+          ui.showNotice(t('notice.videoStartFailed'), { isError: true });
+        } else {
+          ui.showNotice(t('notice.exportFailed'), { isError: true });
+        }
       }
-    },
-    onComplete: ({ blob, filename }) => {
-      finishExportUi();
-      triggerDownload(blob, filename);
-      ui.showNotice(t('notice.videoSaved'));
-    },
-    onCanceled: () => {
-      finishExportUi();
-      ui.showNotice(t('notice.exportCanceled'));
-    },
-    onError: (code) => {
-      finishExportUi();
-      if (code === 'unsupported') {
-        ui.showNotice(t('notice.videoUnsupported'), { isError: true });
-      } else if (code === 'startFailed') {
-        ui.showNotice(t('notice.videoStartFailed'), { isError: true });
-      } else {
-        ui.showNotice(t('notice.exportFailed'), { isError: true });
-      }
-    }
-  });
+    });
+  } catch (err) {
+    log.failure('handleExportVideo', err, { bgType });
+    state.cancelExportFn = null;
+    fsm.resetToIdle('export threw unexpected error');
+    finishExportUi();
+    ui.showNotice(t('notice.exportFailed'), { isError: true });
+  }
 }
 
 function loadBackgroundImage(file) {
   log.enter('loadBackgroundImage', { name: file.name, size: file.size, type: file.type });
+  const mySeq = ++bgImageSeq;
   const nextUrl = URL.createObjectURL(file);
   const img = new Image();
 
   img.onload = () => {
+    if (mySeq !== bgImageSeq) {
+      URL.revokeObjectURL(nextUrl);
+      return;
+    }
     if (state.bgImageUrl) URL.revokeObjectURL(state.bgImageUrl);
     state.bgImage = img;
     state.bgImageUrl = nextUrl;
@@ -288,6 +302,7 @@ function loadBackgroundImage(file) {
 
   img.onerror = () => {
     URL.revokeObjectURL(nextUrl);
+    if (mySeq !== bgImageSeq) return;
     el.inputBgImage.value = '';
     log.failure('loadBackgroundImage', new Error('Image decode or load failed'), { name: file.name });
     ui.showNotice(t('notice.bgImageLoadFailed'), { isError: true });
@@ -316,6 +331,7 @@ function readLrcFile(file) {
 }
 
 function clearActiveCustomFont({ silent = false } = {}) {
+  customFontSeq++;
   if (activeCustomFontHandle) {
     activeCustomFontHandle.dispose();
     activeCustomFontHandle = null;
@@ -336,9 +352,14 @@ function clearActiveCustomFont({ silent = false } = {}) {
 
 async function applyCustomFontBuffer({ buffer, displayName, source }) {
   log.enter('applyCustomFontBuffer', { displayName, source, byteLength: buffer ? buffer.byteLength : 0 });
-  const family = buildCustomFontFamilyName(++customFontSeq);
+  const mySeq = ++customFontSeq;
+  const family = buildCustomFontFamilyName(mySeq);
   try {
     const handle = await loadCustomFontFromBuffer({ buffer, family });
+    if (mySeq !== customFontSeq || fsm.isLocked()) {
+      handle.dispose();
+      return;
+    }
     if (activeCustomFontHandle) {
       activeCustomFontHandle.dispose();
     }
@@ -357,6 +378,7 @@ async function applyCustomFontBuffer({ buffer, displayName, source }) {
     log.success('applyCustomFontBuffer', { displayName, source, family });
     ui.showNotice(t('notice.customFontLoaded', { name: displayName }));
   } catch (err) {
+    if (mySeq !== customFontSeq) return;
     log.failure('applyCustomFontBuffer', err, { displayName, source });
     ui.showNotice(t('notice.customFontLoadFailed'), { isError: true });
   }
@@ -574,6 +596,7 @@ function bindEvents() {
   });
 
   el.btnClearBgImage.addEventListener('click', () => {
+    bgImageSeq++;
     if (state.bgImageUrl) URL.revokeObjectURL(state.bgImageUrl);
     state.bgImage = null;
     state.bgImageUrl = null;
@@ -677,6 +700,7 @@ function bindEvents() {
   });
 
   el.btnResetStyle.addEventListener('click', () => {
+    customFontSeq++;
     if (activeCustomFontHandle) {
       activeCustomFontHandle.dispose();
       activeCustomFontHandle = null;

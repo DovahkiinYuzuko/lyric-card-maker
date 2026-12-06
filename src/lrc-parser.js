@@ -28,7 +28,8 @@ export function decodeLrcBytes(input) {
   }
 }
 
-export function parseLrc(rawText, lastDurSec) {
+export function parseLrc(rawText, lastDurSec = 4) {
+  const safeLastDur = Number.isFinite(lastDurSec) && lastDurSec > 0 ? lastDurSec : 4;
   const lines = String(rawText || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
   let offsetMs = 0;
   let title = 'lyrics';
@@ -107,7 +108,7 @@ export function parseLrc(rawText, lastDurSec) {
     const cur = grouped[i];
     const next = grouped[i + 1];
     if (cur.texts.length === 0) continue;
-    const end = next ? Math.max(cur.start + 0.1, next.start) : cur.start + lastDurSec;
+    const end = next ? next.start : cur.start + safeLastDur;
     cues.push({
       id: cues.length + 1,
       start: cur.start,

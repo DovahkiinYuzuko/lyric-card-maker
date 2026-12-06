@@ -156,6 +156,22 @@ export async function loadLocaleBundle(
   };
 }
 
+function sanitizeI18nHtml(raw) {
+  const withoutBlockedBlocks = String(raw || '')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '');
+
+  return withoutBlockedBlocks.replace(/<\/?[^>]+>/g, (tag) => {
+    const normalized = tag.trim();
+    if (/^<wbr\s*\/?>$/i.test(normalized)) return '<wbr>';
+    if (/^<strong>$/i.test(normalized)) return '<strong>';
+    if (/^<\/strong>$/i.test(normalized)) return '</strong>';
+    if (/^<span\s+class=(["'])inline-code\1>$/i.test(normalized)) return '<span class="inline-code">';
+    if (/^<\/span>$/i.test(normalized)) return '</span>';
+    return '';
+  });
+}
+
 export function applyI18nToDocument(doc, locale, t) {
   doc.documentElement.lang = locale;
   doc.title = t('meta.title');
@@ -170,7 +186,7 @@ export function applyI18nToDocument(doc, locale, t) {
   doc.querySelectorAll('[data-i18n-html]').forEach((node) => {
     const key = node.getAttribute('data-i18n-html');
     if (key) {
-      node.innerHTML = t(key);
+      node.innerHTML = sanitizeI18nHtml(t(key));
     }
   });
 

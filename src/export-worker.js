@@ -66,23 +66,40 @@ function waitForEncoderQueueRoom(encoder, maxQueue = 6) {
     return Promise.resolve();
   }
   return new Promise((resolve) => {
+    let settled = false;
+    let timerId = null;
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (timerId !== null) {
+        clearTimeout(timerId);
+        timerId = null;
+      }
+      if ('ondequeue' in encoder) {
+        encoder.ondequeue = null;
+      }
+      resolve();
+    };
+
     const check = () => {
+      if (settled) return;
       if (aborted || encoder.state === 'closed' || encoder.encodeQueueSize <= maxQueue) {
-        resolve();
+        finish();
       } else {
-        setTimeout(check, 2);
+        timerId = setTimeout(check, 2);
       }
     };
+
     if ('ondequeue' in encoder) {
       encoder.ondequeue = () => {
-        if (encoder.encodeQueueSize <= maxQueue) {
-          encoder.ondequeue = null;
-          resolve();
+        if (aborted || encoder.state === 'closed' || encoder.encodeQueueSize <= maxQueue) {
+          finish();
         }
       };
-      setTimeout(check, 8);
+      timerId = setTimeout(check, 8);
     } else {
-      setTimeout(check, 2);
+      timerId = setTimeout(check, 2);
     }
   });
 }
@@ -105,72 +122,10 @@ async function runFastShowExistingExport({ mb, offCanvas, octx, snapshot, bgType
   const alphaChunks = [];
   let encoderError = null;
   let rgbDecoderConfig = null;
-
-  const rgbEncoder = new VideoEncoder({
-    output(chunk, meta) {
-      if (!rgbDecoderConfig && meta && meta.decoderConfig) {
-        rgbDecoderConfig = meta.decoderConfig;
-      }
-      const bytes = new Uint8Array(chunk.byteLength);
-      chunk.copyTo(bytes);
-      rgbChunks.push({
-        bytes,
-        type: chunk.type,
-        timestampUs: chunk.timestamp,
-        durationUs: chunk.duration || 0
-      });
-    },
-    error(err) {
-      encoderError = err;
-    }
-  });
-
-  rgbEncoder.configure({
-    codec: VP9_CODEC_STRING,
-    width,
-    height,
-    bitrate: estimateTargetBitrate(width, height, false),
-    framerate: 30,
-    latencyMode: 'realtime',
-    hardwareAcceleration: 'no-preference'
-  });
-
+  let rgbEncoder = null;
   let alphaCanvas = null;
   let alphaCtx = null;
   let alphaEncoder = null;
-
-  if (isTransparent) {
-    alphaCanvas = new OffscreenCanvas(width, height);
-    alphaCtx = alphaCanvas.getContext('2d', { alpha: true });
-    if (!alphaCtx) {
-      rgbEncoder.close();
-      throw new Error('Alpha OffscreenCanvas context unavailable');
-    }
-    alphaEncoder = new VideoEncoder({
-      output(chunk) {
-        const bytes = new Uint8Array(chunk.byteLength);
-        chunk.copyTo(bytes);
-        alphaChunks.push({
-          bytes,
-          type: chunk.type,
-          timestampUs: chunk.timestamp,
-          durationUs: chunk.duration || 0
-        });
-      },
-      error(err) {
-        encoderError = err;
-      }
-    });
-    alphaEncoder.configure({
-      codec: VP9_CODEC_STRING,
-      width,
-      height,
-      bitrate: estimateTargetBitrate(width, height, true),
-      framerate: 30,
-      latencyMode: 'realtime',
-      hardwareAcceleration: 'no-preference'
-    });
-  }
 
   let renderMs = 0;
   let encodeMs = 0;
@@ -181,6 +136,67 @@ async function runFastShowExistingExport({ mb, offCanvas, octx, snapshot, bgType
   let lastProgressAt = performance.now();
 
   try {
+    rgbEncoder = new VideoEncoder({
+      output(chunk, meta) {
+        if (!rgbDecoderConfig && meta && meta.decoderConfig) {
+          rgbDecoderConfig = meta.decoderConfig;
+        }
+        const bytes = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(bytes);
+        rgbChunks.push({
+          bytes,
+          type: chunk.type,
+          timestampUs: chunk.timestamp,
+          durationUs: chunk.duration || 0
+        });
+      },
+      error(err) {
+        encoderError = err;
+      }
+    });
+
+    rgbEncoder.configure({
+      codec: VP9_CODEC_STRING,
+      width,
+      height,
+      bitrate: estimateTargetBitrate(width, height, false),
+      framerate: 30,
+      latencyMode: 'realtime',
+      hardwareAcceleration: 'no-preference'
+    });
+
+    if (isTransparent) {
+      alphaCanvas = new OffscreenCanvas(width, height);
+      alphaCtx = alphaCanvas.getContext('2d', { alpha: true });
+      if (!alphaCtx) {
+        throw new Error('Alpha OffscreenCanvas context unavailable');
+      }
+      alphaEncoder = new VideoEncoder({
+        output(chunk) {
+          const bytes = new Uint8Array(chunk.byteLength);
+          chunk.copyTo(bytes);
+          alphaChunks.push({
+            bytes,
+            type: chunk.type,
+            timestampUs: chunk.timestamp,
+            durationUs: chunk.duration || 0
+          });
+        },
+        error(err) {
+          encoderError = err;
+        }
+      });
+      alphaEncoder.configure({
+        codec: VP9_CODEC_STRING,
+        width,
+        height,
+        bitrate: estimateTargetBitrate(width, height, true),
+        framerate: 30,
+        latencyMode: 'realtime',
+        hardwareAcceleration: 'no-preference'
+      });
+    }
+
     for (let i = 0; i < framePlan.length; i++) {
       if (aborted || encoderError) break;
 
@@ -217,13 +233,19 @@ async function runFastShowExistingExport({ mb, offCanvas, octx, snapshot, bgType
       const durUs = Math.round(item.duration * 1e6);
 
       const rgbFrame = new VideoFrame(offCanvas, { timestamp: tsUs, duration: durUs });
-      rgbEncoder.encode(rgbFrame, { keyFrame });
-      rgbFrame.close();
+      try {
+        rgbEncoder.encode(rgbFrame, { keyFrame });
+      } finally {
+        rgbFrame.close();
+      }
 
       if (alphaEncoder) {
         const alphaFrame = new VideoFrame(alphaCanvas, { timestamp: tsUs, duration: durUs });
-        alphaEncoder.encode(alphaFrame, { keyFrame });
-        alphaFrame.close();
+        try {
+          alphaEncoder.encode(alphaFrame, { keyFrame });
+        } finally {
+          alphaFrame.close();
+        }
       }
       encodeMs += performance.now() - eStart;
 
@@ -380,7 +402,9 @@ async function runFastShowExistingExport({ mb, offCanvas, octx, snapshot, bgType
     );
     return true;
   } catch (err) {
-    try { if (rgbEncoder.state !== 'closed') rgbEncoder.close(); } catch (_e) { /* ignore */ }
+    if (rgbEncoder) {
+      try { if (rgbEncoder.state !== 'closed') rgbEncoder.close(); } catch (_e) { /* ignore */ }
+    }
     if (alphaEncoder) {
       try { if (alphaEncoder.state !== 'closed') alphaEncoder.close(); } catch (_e) { /* ignore */ }
     }
@@ -448,7 +472,7 @@ async function runWorkerOfflineExport({ snapshot, bgType, mediabunnyUrl }) {
         });
         if (handled) return;
       } catch (_fastErr) {
-        if (aborted) return;
+        if (aborted) throw _fastErr;
         // Fall through to standard CanvasSource worker path
       }
     }
@@ -615,69 +639,67 @@ async function runEncodeSegment({ segmentIndex, indices, framePlan, snapshot, bg
   const alphaChunks = [];
   let encoderError = null;
   let rgbDecoderConfig = null;
-
-  const rgbEncoder = new VideoEncoder({
-    output(chunk, meta) {
-      if (!rgbDecoderConfig && meta && meta.decoderConfig) {
-        rgbDecoderConfig = meta.decoderConfig;
-      }
-      const bytes = new Uint8Array(chunk.byteLength);
-      chunk.copyTo(bytes);
-      rgbChunks.push({ bytes, type: chunk.type });
-    },
-    error(err) {
-      encoderError = err;
-    }
-  });
-
-  rgbEncoder.configure({
-    codec: VP9_CODEC_STRING,
-    width,
-    height,
-    bitrate: estimateTargetBitrate(width, height, false),
-    framerate: 30,
-    latencyMode: 'realtime',
-    hardwareAcceleration: 'no-preference'
-  });
-
+  let rgbEncoder = null;
   let alphaCanvas = null;
   let alphaCtx = null;
   let alphaEncoder = null;
-
-  if (isTransparent) {
-    alphaCanvas = new OffscreenCanvas(width, height);
-    alphaCtx = alphaCanvas.getContext('2d', { alpha: true });
-    if (!alphaCtx) {
-      rgbEncoder.close();
-      self.postMessage({ type: 'segment-error', segmentIndex, reason: 'Alpha context unavailable' });
-      return;
-    }
-    alphaEncoder = new VideoEncoder({
-      output(chunk) {
-        const bytes = new Uint8Array(chunk.byteLength);
-        chunk.copyTo(bytes);
-        alphaChunks.push({ bytes, type: chunk.type });
-      },
-      error(err) {
-        encoderError = err;
-      }
-    });
-    alphaEncoder.configure({
-      codec: VP9_CODEC_STRING,
-      width,
-      height,
-      bitrate: estimateTargetBitrate(width, height, true),
-      framerate: 30,
-      latencyMode: 'realtime',
-      hardwareAcceleration: 'no-preference'
-    });
-  }
 
   let renderMs = 0;
   let encodeMs = 0;
   let lastKeyFrameTime = -Infinity;
 
   try {
+    rgbEncoder = new VideoEncoder({
+      output(chunk, meta) {
+        if (!rgbDecoderConfig && meta && meta.decoderConfig) {
+          rgbDecoderConfig = meta.decoderConfig;
+        }
+        const bytes = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(bytes);
+        rgbChunks.push({ bytes, type: chunk.type });
+      },
+      error(err) {
+        encoderError = err;
+      }
+    });
+
+    rgbEncoder.configure({
+      codec: VP9_CODEC_STRING,
+      width,
+      height,
+      bitrate: estimateTargetBitrate(width, height, false),
+      framerate: 30,
+      latencyMode: 'realtime',
+      hardwareAcceleration: 'no-preference'
+    });
+
+    if (isTransparent) {
+      alphaCanvas = new OffscreenCanvas(width, height);
+      alphaCtx = alphaCanvas.getContext('2d', { alpha: true });
+      if (!alphaCtx) {
+        throw new Error('Alpha context unavailable');
+      }
+      alphaEncoder = new VideoEncoder({
+        output(chunk) {
+          const bytes = new Uint8Array(chunk.byteLength);
+          chunk.copyTo(bytes);
+          alphaChunks.push({ bytes, type: chunk.type });
+        },
+        error(err) {
+          encoderError = err;
+        }
+      });
+      alphaEncoder.configure({
+        codec: VP9_CODEC_STRING,
+        width,
+        height,
+        bitrate: estimateTargetBitrate(width, height, true),
+        framerate: 30,
+        latencyMode: 'realtime',
+        hardwareAcceleration: 'no-preference'
+      });
+    }
+
     for (let k = 0; k < indices.length; k++) {
       if (aborted || encoderError) break;
       const frameIdx = indices[k];
@@ -708,13 +730,19 @@ async function runEncodeSegment({ segmentIndex, indices, framePlan, snapshot, bg
       const durUs = Math.round(item.duration * 1e6);
 
       const rgbFrame = new VideoFrame(offCanvas, { timestamp: tsUs, duration: durUs });
-      rgbEncoder.encode(rgbFrame, { keyFrame });
-      rgbFrame.close();
+      try {
+        rgbEncoder.encode(rgbFrame, { keyFrame });
+      } finally {
+        rgbFrame.close();
+      }
 
       if (alphaEncoder) {
         const alphaFrame = new VideoFrame(alphaCanvas, { timestamp: tsUs, duration: durUs });
-        alphaEncoder.encode(alphaFrame, { keyFrame });
-        alphaFrame.close();
+        try {
+          alphaEncoder.encode(alphaFrame, { keyFrame });
+        } finally {
+          alphaFrame.close();
+        }
       }
       encodeMs += performance.now() - eStart;
 
@@ -787,7 +815,7 @@ async function runEncodeSegment({ segmentIndex, indices, framePlan, snapshot, bg
       transferables
     );
   } catch (err) {
-    try { if (rgbEncoder.state !== 'closed') rgbEncoder.close(); } catch (_e) { /* ignore */ }
+    if (rgbEncoder) { try { if (rgbEncoder.state !== 'closed') rgbEncoder.close(); } catch (_e) { /* ignore */ } }
     if (alphaEncoder) { try { if (alphaEncoder.state !== 'closed') alphaEncoder.close(); } catch (_e) { /* ignore */ } }
     self.postMessage({
       type: 'segment-error',
@@ -807,10 +835,22 @@ self.onmessage = (ev) => {
     return;
   }
   if (msg.type === 'encode-segment') {
-    runEncodeSegment(msg);
+    runEncodeSegment(msg).catch((err) => {
+      self.postMessage({
+        type: 'segment-error',
+        segmentIndex: msg.segmentIndex,
+        reason: err instanceof Error ? err.message : String(err)
+      });
+    });
     return;
   }
   if (msg.type === 'start') {
-    runWorkerOfflineExport(msg);
+    runWorkerOfflineExport(msg).catch((err) => {
+      self.postMessage({
+        type: 'error',
+        reason: err instanceof Error ? err.message : String(err),
+        fallback: true
+      });
+    });
   }
 };

@@ -24,12 +24,13 @@ export function createLogger(scope = 'app', sink = console) {
   const prefix = `[lcm][${safeScope}]`;
 
   const emit = (method, tag, label, payload) => {
-    const fn = sink && typeof sink[method] === 'function' ? sink[method] : console[method];
+    const receiver = sink && typeof sink[method] === 'function' ? sink : console;
+    const fn = receiver[method];
     if (typeof fn !== 'function') return;
     if (payload !== undefined) {
-      fn.call(sink, `${prefix} ${tag} ${label}`, payload);
+      fn.call(receiver, `${prefix} ${tag} ${label}`, payload);
     } else {
-      fn.call(sink, `${prefix} ${tag} ${label}`);
+      fn.call(receiver, `${prefix} ${tag} ${label}`);
     }
   };
 

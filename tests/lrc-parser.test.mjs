@@ -102,3 +102,18 @@ test('decodeLrcBytes decodes valid UTF-8 and falls back to Shift_JIS (CP932) wit
   assert.equal(sjisRes.encoding, 'shift-jis');
   assert.equal(sjisRes.text, '[00:01.00]歌詞');
 });
+
+test('parseLrc prevents cue overlap for sub-100ms gaps and defaults non-finite lastDurSec', () => {
+  const lrc = [
+    '[00:01.00]Line A',
+    '[00:01.05]Line B'
+  ].join('\n');
+
+  const result = parseLrc(lrc);
+  assert.equal(result.cues.length, 2);
+  assert.equal(result.cues[0].start, 1.0);
+  assert.equal(result.cues[0].end, 1.05);
+  assert.ok(result.cues[0].end <= result.cues[1].start);
+  assert.ok(Number.isFinite(result.cues[1].end) && result.cues[1].end > result.cues[1].start);
+  assert.ok(Number.isFinite(result.totalDuration) && result.totalDuration >= result.cues[1].end);
+});
