@@ -6,8 +6,7 @@
     "titleHtml": "Lyric Card Maker",
     "subtitleHtml": "Load timed lyrics, preview a vertical scrolling lyric card, and export it.",
     "helpButtonHtml": "Format Help",
-    "quickExportVideoHtml": "Export Alpha Video",
-    "quickExportSrtHtml": "Export Subtitles"
+    "jumpToExportHtml": "Save &amp; Export"
   },
   "toc": {
     "heading": "INDEX",
@@ -17,7 +16,7 @@
     "previewHtml": "Preview",
     "timelineHtml": "Lyric Flow",
     "styleHtml": "Style &amp; Layout",
-    "detailHtml": "Fine Tuning",
+    "detailHtml": "Advanced Settings",
     "lyricsHtml": "Lyrics Input",
     "exportHtml": "Save &amp; Export"
   },
@@ -33,11 +32,13 @@
     "headingHtml": "Preview",
     "canvasAria": "Lyric card preview",
     "bgGradientHtml": "Stage",
+    "bgLightHtml": "Light",
     "bgCheckerHtml": "Transparency",
+    "bgVideoHtml": "Video BG",
     "bgImagePickHtml": "Background Image",
     "bgImageClearHtml": "Remove Background",
-    "audioPickHtml": "Sync Audio",
-    "audioClearHtml": "Remove Audio",
+    "audioPickHtml": "Sync Audio / Video",
+    "audioClearHtml": "Remove Media",
     "play": "Play",
     "pause": "Pause",
     "toStartHtml": "Start",
@@ -69,7 +70,7 @@
       "1920x1080": "1920 × 1080 (Landscape)",
       "1280x720": "1280 × 720 (HD)",
       "1080x1920": "1080 × 1920 (Portrait)",
-      "640x1080": "640 × 1080 (Lyric Band Only)",
+      "band-only": "Lyric Band Only (Auto Crop)",
       "custom": "Custom Size"
     },
     "fonts": {
@@ -88,8 +89,11 @@
     "customFontLabel": "Custom: {name}"
   },
   "detail": {
-    "headingHtml": "Fine Tuning",
+    "headingHtml": "Advanced Settings",
     "bgOpacityHtml": "Band Darkness",
+    "opacityLight": "Light (60%)",
+    "opacityDefault": "Standard (85%)",
+    "opacityDark": "Dark (95%)",
     "bandWidthHtml": "Band Width",
     "fontSizeHtml": "Font Size",
     "lineGapHtml": "Line Spacing",
@@ -138,7 +142,7 @@
     "tipOffsetHtml": "<strong>Global offset</strong>: Adding <span class=\"inline-code\">[offset:500]</span> (milliseconds) shifts all timestamps together.",
     "tipInlineHtml": "<strong>Inline word tags</strong>: Word-level tags like <span class=\"inline-code\">&lt;00:08.50&gt;</span> are automatically stripped when loading.",
     "formatsTitleHtml": "Choosing an Export Format",
-    "formatVideoHtml": "<strong>Save with Alpha / Black BG</strong>: Exports the scrolling lyric card as a video. Selecting \"640 × 1080 (Lyric Band Only)\" keeps export lighter.",
+    "formatVideoHtml": "<strong>Save with Alpha / Black BG</strong>: Exports the scrolling lyric card as a video. Selecting \"Lyric Band Only (Auto Crop)\" trims empty margins for lighter exports.",
     "formatAssetsHtml": "<strong>YMM4 (.srt) / AviUtl (.exo) / Band Only (.png)</strong>: Export editable subtitles and background band separately for fine-tuning in video editors."
   },
   "localFontModal": {
@@ -162,6 +166,7 @@
     "videoStartFailed": "Could not start video export",
     "bgImageLoaded": "Background image loaded",
     "audioLoaded": "Audio file loaded",
+    "videoBgLoaded": "Video and audio loaded (shown as preview background)",
     "styleReset": "Style settings reset to defaults",
     "lrcLoaded": "Lyrics file loaded",
     "sampleLoaded": "Sample lyrics loaded",

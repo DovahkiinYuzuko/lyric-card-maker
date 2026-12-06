@@ -7,7 +7,7 @@ export const RESOLUTION_OPTIONS = Object.freeze([
   Object.freeze({ value: '1920x1080', labelKey: 'style.resolutions.1920x1080' }),
   Object.freeze({ value: '1280x720', labelKey: 'style.resolutions.1280x720' }),
   Object.freeze({ value: '1080x1920', labelKey: 'style.resolutions.1080x1920' }),
-  Object.freeze({ value: '640x1080', labelKey: 'style.resolutions.640x1080' }),
+  Object.freeze({ value: 'band-only', labelKey: 'style.resolutions.band-only' }),
   Object.freeze({ value: 'custom', labelKey: 'style.resolutions.custom' })
 ]);
 
@@ -66,11 +66,14 @@ export const DEFAULT_STYLE = Object.freeze({
   position: 'left',
   textAlign: 'left',
   resolutionKey: '1920x1080',
+  baseWidth: 1920,
+  baseHeight: 1080,
   width: 1920,
   height: 1080,
+  bandOnly: false,
   fontKey: 'Yu Gothic',
   customFont: null,
-  bgOpacity: 0.72,
+  bgOpacity: 0.85,
   bandWidthPct: 44,
   fontSize: 40,
   lineGap: 34,
@@ -79,6 +82,28 @@ export const DEFAULT_STYLE = Object.freeze({
   scrollMs: 420,
   lastDuration: 4.0
 });
+
+export function resolveEffectiveDimensions({
+  resolutionKey,
+  width,
+  height,
+  baseWidth,
+  baseHeight,
+  bandWidthPct
+}) {
+  if (resolutionKey === 'band-only') {
+    const refW = Number.isFinite(baseWidth) && baseWidth > 0 ? baseWidth : (Number.isFinite(width) && width > 0 ? width : 1920);
+    const refH = Number.isFinite(baseHeight) && baseHeight > 0 ? baseHeight : (Number.isFinite(height) && height > 0 ? height : 1080);
+    const pct = Number.isFinite(bandWidthPct) ? Math.max(20, Math.min(100, bandWidthPct)) : 44;
+    const rawW = Math.max(240, Math.round(refW * (pct / 100)));
+    const evenW = rawW % 2 === 0 ? rawW : rawW + 1;
+    const evenH = refH % 2 === 0 ? refH : refH + 1;
+    return Object.freeze({ width: evenW, height: evenH, bandOnly: true });
+  }
+  const safeW = Number.isFinite(width) && width > 0 ? width : 1920;
+  const safeH = Number.isFinite(height) && height > 0 ? height : 1080;
+  return Object.freeze({ width: safeW, height: safeH, bandOnly: false });
+}
 
 const PRINTABLE_ASCII_RE = /^[\x20-\x7e]+$/;
 
@@ -885,12 +910,13 @@ export function computeTextPlacement({
   width,
   height,
   bandWidthPct,
+  bandOnly = false,
   position,
   textAlign,
   marginX,
   focusYPct
 }) {
-  const bandW = Math.round(width * (bandWidthPct / 100));
+  const bandW = bandOnly ? width : Math.round(width * (bandWidthPct / 100));
   const maxTextW = Math.max(140, bandW - marginX * 1.6);
 
   let textX;
@@ -1017,8 +1043,11 @@ export function createRenderSnapshot(state) {
     position: state.position,
     textAlign: state.textAlign,
     resolutionKey: state.resolutionKey,
+    baseWidth: state.baseWidth || state.width,
+    baseHeight: state.baseHeight || state.height,
     width: state.width,
     height: state.height,
+    bandOnly: Boolean(state.bandOnly || state.resolutionKey === 'band-only'),
     fontKey: state.fontKey,
     customFont: customFontCopy,
     bgOpacity: state.bgOpacity,

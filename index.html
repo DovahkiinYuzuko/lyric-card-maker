@@ -23,19 +23,12 @@
           </svg>
           <span data-i18n-html="header.helpButtonHtml"></span>
         </button>
-        <button id="btnQuickExportVideo" type="button" class="key-btn key-btn--primary phrase">
+        <a href="#sec-export" class="key-btn key-btn--primary phrase">
           <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16" />
           </svg>
-          <span data-i18n-html="header.quickExportVideoHtml"></span>
-        </button>
-        <button id="btnQuickExportSrt" type="button" class="key-btn phrase">
-          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
-            <path d="M14 3v5h5M9 13h6M9 17h4" />
-          </svg>
-          <span data-i18n-html="header.quickExportSrtHtml"></span>
-        </button>
+          <span data-i18n-html="header.jumpToExportHtml"></span>
+        </a>
       </div>
     </header>
 
@@ -100,12 +93,26 @@
                   </svg>
                   <span data-i18n-html="preview.bgGradientHtml"></span>
                 </button>
+                <button id="bgModeLight" type="button" class="key-btn key-btn--sm phrase" aria-pressed="false">
+                  <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="4" />
+                    <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4" />
+                  </svg>
+                  <span data-i18n-html="preview.bgLightHtml"></span>
+                </button>
                 <button id="bgModeChecker" type="button" class="key-btn key-btn--sm phrase" aria-pressed="false">
                   <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <rect x="4" y="4" width="16" height="16" rx="1" />
                     <path d="M4 12h16M12 4v16" />
                   </svg>
                   <span data-i18n-html="preview.bgCheckerHtml"></span>
+                </button>
+                <button id="bgModeVideo" type="button" class="key-btn key-btn--sm phrase" aria-pressed="false" hidden>
+                  <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="5" width="14" height="14" rx="1" />
+                    <path d="M17 10l4-2v8l-4-2v-4z" />
+                  </svg>
+                  <span data-i18n-html="preview.bgVideoHtml"></span>
                 </button>
                 <label for="inputBgImage" class="key-btn key-btn--sm phrase">
                   <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -132,7 +139,7 @@
                   </svg>
                   <span data-i18n-html="preview.audioPickHtml"></span>
                 </label>
-                <input id="inputAudio" type="file" accept="audio/*" class="file-input-hidden" />
+                <input id="inputAudio" type="file" accept="audio/*,video/*,.mp4,.m4a,.mp3,.wav,.ogg,.webm,.mov" class="file-input-hidden" />
                 <button id="btnClearAudio" type="button" class="key-btn key-btn--sm key-btn--danger phrase" hidden>
                   <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M6 6l12 12M18 6L6 18" />
@@ -186,7 +193,7 @@
                 <span id="audioStatusText" class="audio-file-label"></span>
               </div>
             </div>
-            <audio id="audioPlayer" hidden></audio>
+            <video id="audioPlayer" playsinline preload="auto" hidden></video>
 
             <h3 id="sec-timeline" class="phrase" data-i18n-html="timeline.headingHtml"></h3>
             <div id="cueList" class="cue-list" role="region" data-i18n-attr="aria-label:timeline.listAria"></div>
@@ -322,9 +329,20 @@
             <div class="field">
               <div class="field-label-row">
                 <label for="rangeBgOpacity" class="phrase" data-i18n-html="detail.bgOpacityHtml"></label>
-                <span id="valBgOpacity" class="field-val mono">72%</span>
+                <span id="valBgOpacity" class="field-val mono">85%</span>
               </div>
-              <input id="rangeBgOpacity" type="range" min="0" max="95" step="1" value="72" class="draft-range" />
+              <input id="rangeBgOpacity" type="range" min="0" max="100" step="1" value="85" class="draft-range" />
+              <div class="key-group opacity-preset-group">
+                <button id="btnOpacityLight" type="button" class="key-btn key-btn--sm phrase" aria-pressed="false">
+                  <span data-i18n="detail.opacityLight"></span>
+                </button>
+                <button id="btnOpacityDefault" type="button" class="key-btn key-btn--sm phrase" aria-pressed="true">
+                  <span data-i18n="detail.opacityDefault"></span>
+                </button>
+                <button id="btnOpacityDark" type="button" class="key-btn key-btn--sm phrase" aria-pressed="false">
+                  <span data-i18n="detail.opacityDark"></span>
+                </button>
+              </div>
             </div>
 
             <div class="field">

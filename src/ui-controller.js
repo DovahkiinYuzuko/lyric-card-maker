@@ -38,7 +38,9 @@ export function collectElements(doc = document) {
     specState: doc.getElementById('specState'),
     canvas: doc.getElementById('previewCanvas'),
     bgModeGradient: doc.getElementById('bgModeGradient'),
+    bgModeLight: doc.getElementById('bgModeLight'),
     bgModeChecker: doc.getElementById('bgModeChecker'),
+    bgModeVideo: doc.getElementById('bgModeVideo'),
     inputBgImage: doc.getElementById('inputBgImage'),
     labelBgImage: doc.querySelector('label[for="inputBgImage"]'),
     btnClearBgImage: doc.getElementById('btnClearBgImage'),
@@ -84,6 +86,9 @@ export function collectElements(doc = document) {
     inputCustomH: doc.getElementById('inputCustomH'),
     rangeBgOpacity: doc.getElementById('rangeBgOpacity'),
     valBgOpacity: doc.getElementById('valBgOpacity'),
+    btnOpacityLight: doc.getElementById('btnOpacityLight'),
+    btnOpacityDefault: doc.getElementById('btnOpacityDefault'),
+    btnOpacityDark: doc.getElementById('btnOpacityDark'),
     rangeBandWidth: doc.getElementById('rangeBandWidth'),
     valBandWidth: doc.getElementById('valBandWidth'),
     rangeFontSize: doc.getElementById('rangeFontSize'),
@@ -107,8 +112,6 @@ export function collectElements(doc = document) {
     btnOpenHelpLyrics: doc.getElementById('btnOpenHelpLyrics'),
     helpModalBackdrop: doc.getElementById('helpModalBackdrop'),
     btnCloseHelp: doc.getElementById('btnCloseHelp'),
-    btnQuickExportVideo: doc.getElementById('btnQuickExportVideo'),
-    btnQuickExportSrt: doc.getElementById('btnQuickExportSrt'),
     btnExportWebmAlpha: doc.getElementById('btnExportWebmAlpha'),
     btnExportWebmBlack: doc.getElementById('btnExportWebmBlack'),
     btnExportSrt: doc.getElementById('btnExportSrt'),
@@ -139,7 +142,9 @@ export function createUiController({ el, getT, onSeekCue, doc } = {}) {
 
   const lockableControls = [
     el.bgModeGradient,
+    el.bgModeLight,
     el.bgModeChecker,
+    el.bgModeVideo,
     el.inputBgImage,
     el.btnClearBgImage,
     el.inputAudio,
@@ -161,6 +166,9 @@ export function createUiController({ el, getT, onSeekCue, doc } = {}) {
     el.inputCustomW,
     el.inputCustomH,
     el.rangeBgOpacity,
+    el.btnOpacityLight,
+    el.btnOpacityDefault,
+    el.btnOpacityDark,
     el.rangeBandWidth,
     el.rangeFontSize,
     el.rangeLineGap,
@@ -172,8 +180,6 @@ export function createUiController({ el, getT, onSeekCue, doc } = {}) {
     el.lrcInput,
     el.inputLrcFile,
     el.btnLoadSample,
-    el.btnQuickExportVideo,
-    el.btnQuickExportSrt,
     el.btnExportWebmAlpha,
     el.btnExportWebmBlack,
     el.btnExportSrt,
@@ -200,12 +206,24 @@ export function createUiController({ el, getT, onSeekCue, doc } = {}) {
     }, isError ? 4200 : 2800);
   }
 
+  function syncBodyScrollLock() {
+    const ownerDoc = getOwnerDoc();
+    const body = ownerDoc && ownerDoc.body;
+    if (!body || !body.classList || typeof body.classList.toggle !== 'function') return;
+    const anyOpen =
+      Boolean(el.helpModalBackdrop && !el.helpModalBackdrop.hidden) ||
+      Boolean(el.localFontModalBackdrop && !el.localFontModalBackdrop.hidden) ||
+      Boolean(el.mobileSheetBackdrop && !el.mobileSheetBackdrop.hidden);
+    body.classList.toggle('is-modal-open', anyOpen);
+  }
+
   function closeAllMenus() {
     el.menuRes.hidden = true;
     el.triggerRes.setAttribute('aria-expanded', 'false');
     el.menuFont.hidden = true;
     el.triggerFont.setAttribute('aria-expanded', 'false');
     el.mobileSheetBackdrop.hidden = true;
+    syncBodyScrollLock();
   }
 
   function setExportLock(locked) {
@@ -262,12 +280,33 @@ export function createUiController({ el, getT, onSeekCue, doc } = {}) {
     el.btnAlignRight.setAttribute('aria-pressed', String(state.textAlign === 'right'));
 
     el.bgModeGradient.setAttribute('aria-pressed', String(state.bgMode === 'gradient'));
+    if (el.bgModeLight) {
+      el.bgModeLight.setAttribute('aria-pressed', String(state.bgMode === 'light'));
+    }
     el.bgModeChecker.setAttribute('aria-pressed', String(state.bgMode === 'checker'));
+    if (el.bgModeVideo) {
+      el.bgModeVideo.hidden = !state.bgVideo;
+      el.bgModeVideo.setAttribute('aria-pressed', String(state.bgMode === 'video'));
+    }
+  }
+
+  function syncOpacityPresetButtons(bgOpacity) {
+    const pct = Math.round(bgOpacity * 100);
+    if (el.btnOpacityLight) {
+      el.btnOpacityLight.setAttribute('aria-pressed', String(pct === 60));
+    }
+    if (el.btnOpacityDefault) {
+      el.btnOpacityDefault.setAttribute('aria-pressed', String(pct === 85));
+    }
+    if (el.btnOpacityDark) {
+      el.btnOpacityDark.setAttribute('aria-pressed', String(pct === 95));
+    }
   }
 
   function syncSliders(state) {
     el.rangeBgOpacity.value = String(Math.round(state.bgOpacity * 100));
     el.valBgOpacity.textContent = `${Math.round(state.bgOpacity * 100)}%`;
+    syncOpacityPresetButtons(state.bgOpacity);
 
     el.rangeBandWidth.value = String(state.bandWidthPct);
     el.valBandWidth.textContent = `${state.bandWidthPct}%`;
@@ -329,6 +368,36 @@ export function createUiController({ el, getT, onSeekCue, doc } = {}) {
     }
   }
 
+  function scrollCueItemIntoList(listEl, itemEl) {
+    if (!listEl || !itemEl) return;
+    const viewTop = Number(listEl.scrollTop) || 0;
+    const clientHeight = Number(listEl.clientHeight) || 0;
+    if (clientHeight <= 0) return;
+
+    if (typeof listEl.getBoundingClientRect === 'function' && typeof itemEl.getBoundingClientRect === 'function') {
+      const listRect = listEl.getBoundingClientRect();
+      const itemRect = itemEl.getBoundingClientRect();
+      const relTop = itemRect.top - listRect.top + viewTop;
+      const relBottom = relTop + itemRect.height;
+      if (relTop < viewTop) {
+        listEl.scrollTop = Math.max(0, relTop);
+      } else if (relBottom > viewTop + clientHeight) {
+        listEl.scrollTop = Math.max(0, relBottom - clientHeight);
+      }
+      return;
+    }
+
+    if (typeof itemEl.offsetTop === 'number' && typeof itemEl.offsetHeight === 'number') {
+      const relTop = itemEl.offsetTop;
+      const relBottom = relTop + itemEl.offsetHeight;
+      if (relTop < viewTop) {
+        listEl.scrollTop = Math.max(0, relTop);
+      } else if (relBottom > viewTop + clientHeight) {
+        listEl.scrollTop = Math.max(0, relBottom - clientHeight);
+      }
+    }
+  }
+
   function updateCueHighlight(activeCueIndex, isPlaying) {
     const items = el.cueList.querySelectorAll('[data-cue-index]');
     items.forEach((item) => {
@@ -336,7 +405,7 @@ export function createUiController({ el, getT, onSeekCue, doc } = {}) {
       const isCur = idx === activeCueIndex;
       item.classList.toggle('is-active', isCur);
       if (isCur && isPlaying) {
-        item.scrollIntoView({ block: 'nearest' });
+        scrollCueItemIntoList(el.cueList, item);
       }
     });
   }
@@ -397,6 +466,7 @@ export function createUiController({ el, getT, onSeekCue, doc } = {}) {
         el.sheetList.appendChild(li);
       });
       el.mobileSheetBackdrop.hidden = false;
+      syncBodyScrollLock();
       return;
     }
 
@@ -535,6 +605,7 @@ export function createUiController({ el, getT, onSeekCue, doc } = {}) {
     }
     renderLocalFontList('');
     el.localFontModalBackdrop.hidden = false;
+    syncBodyScrollLock();
     if (el.pageShell) {
       el.pageShell.inert = true;
     }
@@ -552,6 +623,7 @@ export function createUiController({ el, getT, onSeekCue, doc } = {}) {
     if (!el.localFontModalBackdrop || el.localFontModalBackdrop.hidden) return;
     const ownerDoc = getOwnerDoc();
     el.localFontModalBackdrop.hidden = true;
+    syncBodyScrollLock();
     if (el.pageShell && !isHelpModalOpen()) {
       el.pageShell.inert = false;
     }
@@ -579,6 +651,7 @@ export function createUiController({ el, getT, onSeekCue, doc } = {}) {
     previousHelpFocus = ownerDoc ? ownerDoc.activeElement : null;
     closeAllMenus();
     el.helpModalBackdrop.hidden = false;
+    syncBodyScrollLock();
     if (el.pageShell) {
       el.pageShell.inert = true;
     }
@@ -594,6 +667,7 @@ export function createUiController({ el, getT, onSeekCue, doc } = {}) {
     if (!el.helpModalBackdrop || el.helpModalBackdrop.hidden) return;
     const ownerDoc = getOwnerDoc();
     el.helpModalBackdrop.hidden = true;
+    syncBodyScrollLock();
     if (el.pageShell) {
       el.pageShell.inert = false;
     }
@@ -639,6 +713,7 @@ export function createUiController({ el, getT, onSeekCue, doc } = {}) {
     setExportLock,
     syncLifecycleState,
     syncSpecAndToggles,
+    syncOpacityPresetButtons,
     syncSliders,
     syncPlayIcon,
     syncAudioVolume,

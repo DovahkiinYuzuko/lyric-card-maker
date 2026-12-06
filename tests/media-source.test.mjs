@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createSilentClockSource } from '../src/media-source.js';
+import { createSilentClockSource, createHtmlAudioSource } from '../src/media-source.js';
 import { createRenderSnapshot, DEFAULT_STYLE } from '../src/layout-engine.js';
 
 test('createSilentClockSource advances time, clamps to duration, and reports ended state', async () => {
@@ -53,4 +53,58 @@ test('createRenderSnapshot isolates exported config and cues from later state mu
   assert.equal(snapshot.title, 'OriginalTitle');
   assert.equal(snapshot.cues.length, 2);
   assert.equal(snapshot.cues[0].text, 'Line 1');
+});
+
+test('issue-10: createHtmlAudioSource detects video track metadata and notifies onFrameReady on loadeddata/seeked', () => {
+  const originalCreateObjectURL = URL.createObjectURL;
+  const originalRevokeObjectURL = URL.revokeObjectURL;
+  const revokedUrls = [];
+  URL.createObjectURL = () => 'blob:mock-video-1';
+  URL.revokeObjectURL = (u) => revokedUrls.push(u);
+
+  try {
+    const fakeVideoEl = {
+      src: '',
+      duration: 42.5,
+      videoWidth: 1920,
+      videoHeight: 1080,
+      volume: 1,
+      muted: false,
+      currentTime: 0,
+      ended: false,
+      pause() {},
+      removeAttribute(name) {
+        if (name === 'src') this.src = '';
+      },
+      load() {}
+    };
+
+    const metaEvents = [];
+    let frameReadyCount = 0;
+    const source = createHtmlAudioSource({
+      audioEl: fakeVideoEl,
+      onMetadataLoaded: (info) => metaEvents.push(info),
+      onFrameReady: () => { frameReadyCount += 1; }
+    });
+
+    source.loadFile({ name: 'clip.mp4', size: 1234, type: 'video/mp4' }, 0.7, false);
+    assert.equal(source.hasFile(), true);
+    assert.equal(source.hasVideo(), true);
+    assert.equal(source.getMediaElement(), fakeVideoEl);
+
+    fakeVideoEl.onloadedmetadata();
+    assert.deepEqual(metaEvents, [{ filename: 'clip.mp4', duration: 42.5, hasVideo: true }]);
+
+    fakeVideoEl.onloadeddata();
+    fakeVideoEl.onseeked();
+    assert.equal(frameReadyCount, 2);
+
+    source.clear();
+    assert.equal(source.hasFile(), false);
+    assert.equal(source.hasVideo(), false);
+    assert.deepEqual(revokedUrls, ['blob:mock-video-1']);
+  } finally {
+    URL.createObjectURL = originalCreateObjectURL;
+    URL.revokeObjectURL = originalRevokeObjectURL;
+  }
 });

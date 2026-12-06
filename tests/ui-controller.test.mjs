@@ -40,8 +40,20 @@ function createFakeElement(doc, id, { tagName = 'BUTTON', disabled = false, hidd
 
 function createFakeDocument() {
   const listeners = new Map();
+  const bodyClasses = new Set();
   const doc = {
     activeElement: null,
+    body: {
+      classList: {
+        toggle(name, force) {
+          if (force) bodyClasses.add(name);
+          else bodyClasses.delete(name);
+        },
+        contains(name) {
+          return bodyClasses.has(name);
+        }
+      }
+    },
     addEventListener(type, fn) {
       if (!listeners.has(type)) listeners.set(type, new Set());
       listeners.get(type).add(fn);
@@ -126,6 +138,7 @@ test('openHelpModal traps Tab/Shift+Tab inside single-control modal, sets pageSh
   ui.openHelpModal();
   assert.equal(helpModalBackdrop.hidden, false);
   assert.equal(pageShell.inert, true);
+  assert.equal(doc.body.classList.contains('is-modal-open'), true);
   assert.equal(doc.activeElement, btnCloseHelp);
 
   const tabEvt = doc.dispatchKeydown('Tab');
@@ -139,6 +152,7 @@ test('openHelpModal traps Tab/Shift+Tab inside single-control modal, sets pageSh
   ui.closeHelpModal();
   assert.equal(helpModalBackdrop.hidden, true);
   assert.equal(pageShell.inert, false);
+  assert.equal(doc.body.classList.contains('is-modal-open'), false);
   assert.equal(doc.activeElement, btnOpenHelpHeader);
 
   const afterCloseTab = doc.dispatchKeydown('Tab');
@@ -246,4 +260,65 @@ test('openLocalFontModal traps focus, sets pageShell inert, and restores focus o
   assert.equal(localFontModalBackdrop.hidden, true);
   assert.equal(pageShell.inert, false);
   assert.equal(doc.activeElement, btnOpenLocalFonts);
+});
+
+test('issue-10: updateCueHighlight scrolls only cueList.scrollTop and never invokes scrollIntoView', () => {
+  const doc = createFakeDocument();
+  const makeCueItem = (idx, top, height) => {
+    const classes = new Set();
+    return {
+      dataset: { cueIndex: String(idx) },
+      offsetTop: top,
+      offsetHeight: height,
+      classList: {
+        toggle(name, force) {
+          if (force) classes.add(name);
+          else classes.delete(name);
+        },
+        contains(name) {
+          return classes.has(name);
+        }
+      },
+      scrollIntoView() {
+        throw new Error('scrollIntoView must not be called because it scrolls the outer page');
+      }
+    };
+  };
+
+  const items = [
+    makeCueItem(0, 0, 40),
+    makeCueItem(1, 40, 40),
+    makeCueItem(2, 80, 40),
+    makeCueItem(3, 120, 40),
+    makeCueItem(4, 160, 40)
+  ];
+
+  const cueList = {
+    scrollTop: 0,
+    clientHeight: 100,
+    querySelectorAll() {
+      return items;
+    }
+  };
+
+  const ui = createUiController({
+    el: { cueList },
+    getT: () => (k) => k,
+    doc
+  });
+
+  // Active item 4 (top=160, bottom=200) is below viewport (0..100) -> scrollTop becomes 100
+  ui.updateCueHighlight(4, true);
+  assert.equal(items[4].classList.contains('is-active'), true);
+  assert.equal(cueList.scrollTop, 100);
+
+  // Active item 0 (top=0, bottom=40) is above viewport (100..200) -> scrollTop becomes 0
+  ui.updateCueHighlight(0, true);
+  assert.equal(items[0].classList.contains('is-active'), true);
+  assert.equal(cueList.scrollTop, 0);
+
+  // When paused (isPlaying=false), scrollTop is untouched
+  cueList.scrollTop = 20;
+  ui.updateCueHighlight(4, false);
+  assert.equal(cueList.scrollTop, 20);
 });

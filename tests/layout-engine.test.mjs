@@ -12,6 +12,7 @@ import {
   getCueTiming,
   getFontOption,
   getPhraseCacheSize,
+  resolveEffectiveDimensions,
   resolveExoFontBytes,
   segmentPhrases,
   wrapTextLines
@@ -613,5 +614,49 @@ test('issue-9 #5: leading indent plus overlong first token expands only the firs
   assert.ok(
     extremeOver.some((l) => l === '次の言葉'),
     `Expected subsequent lines to retain DP and trim fullwidth break space, got: ${JSON.stringify(extremeOver)}`
+  );
+});
+
+// --- issue-10: Band-only auto-crop and default band opacity ---
+
+test('issue-10: DEFAULT_STYLE sets bgOpacity to 0.85 and resolveEffectiveDimensions crops band width with even rounding', () => {
+  assert.equal(DEFAULT_STYLE.bgOpacity, 0.85);
+  assert.equal(DEFAULT_STYLE.bandOnly, false);
+
+  const cropped = resolveEffectiveDimensions({
+    resolutionKey: 'band-only',
+    width: 1920,
+    height: 1080,
+    baseWidth: 1920,
+    baseHeight: 1080,
+    bandWidthPct: 44
+  });
+  // 1920 * 0.44 = 844.8 -> round 845 -> even 846
+  assert.deepEqual(cropped, { width: 846, height: 1080, bandOnly: true });
+
+  const fullPlacement = computeTextPlacement({
+    width: 1920,
+    height: 1080,
+    bandWidthPct: 44,
+    bandOnly: false,
+    position: 'left',
+    textAlign: 'left',
+    marginX: 56,
+    focusYPct: 42
+  });
+  const bandOnlyPlacement = computeTextPlacement({
+    width: cropped.width,
+    height: cropped.height,
+    bandWidthPct: 44,
+    bandOnly: true,
+    position: 'left',
+    textAlign: 'left',
+    marginX: 56,
+    focusYPct: 42
+  });
+  assert.equal(bandOnlyPlacement.bandW, 846);
+  assert.ok(
+    Math.abs(bandOnlyPlacement.maxTextW - fullPlacement.maxTextW) <= 1,
+    `Expected band-only maxTextW (${bandOnlyPlacement.maxTextW}) to match full-frame band (${fullPlacement.maxTextW})`
   );
 });
