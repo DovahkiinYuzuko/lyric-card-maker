@@ -117,3 +117,21 @@ test('parseLrc prevents cue overlap for sub-100ms gaps and defaults non-finite l
   assert.ok(Number.isFinite(result.cues[1].end) && result.cues[1].end > result.cues[1].start);
   assert.ok(Number.isFinite(result.totalDuration) && result.totalDuration >= result.cues[1].end);
 });
+
+test('issue-9.1: parseLrc preserves leading fullwidth space indent while trimming ASCII delimiter spaces and treating whitespace-only lines as breaks', () => {
+  const lrc = [
+    '[00:01.00]\u3000\u3000\u3000あいうえお 次の言葉です',
+    '[00:05.00] \u3000半角区切り後の全角字下げ\u3000',
+    '[00:09.00]   半角区切りのみの行  ',
+    '[00:13.00]\u3000\u3000',
+    '[00:18.00]間奏あけの歌詞'
+  ].join('\n');
+
+  const result = parseLrc(lrc, 4.0);
+  assert.equal(result.cues.length, 4);
+  assert.equal(result.cues[0].text, '\u3000\u3000\u3000あいうえお 次の言葉です');
+  assert.equal(result.cues[1].text, '\u3000半角区切り後の全角字下げ');
+  assert.equal(result.cues[2].text, '半角区切りのみの行');
+  assert.equal(result.cues[2].end, 13.0);
+  assert.equal(result.cues[3].text, '間奏あけの歌詞');
+});

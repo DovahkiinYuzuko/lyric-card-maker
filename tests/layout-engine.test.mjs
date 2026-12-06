@@ -492,8 +492,8 @@ test('wrapTextLines property-based test: preserves non-space characters, bounds 
     assert.ok(Array.isArray(lines) && lines.length >= 1, `Trial ${trial}: expected non-empty lines array`);
     for (const line of lines) {
       assert.ok(!hasLoneSurrogate(line), `Trial ${trial}: lone surrogate found in "${line}"`);
-      const graphemes = splitGraphemesForTest(line);
-      if (graphemes.length > 1) {
+      const nonLeadingSpaceGraphemes = splitGraphemesForTest(line.replace(/^[ \t\u3000]+/, ''));
+      if (nonLeadingSpaceGraphemes.length > 1) {
         assert.ok(
           ctx.measureText(line).width <= maxWidth + 1e-6,
           `Trial ${trial}: line "${line}" (${ctx.measureText(line).width}px) exceeded maxWidth=${maxWidth}px`
@@ -509,4 +509,109 @@ test('wrapTextLines property-based test: preserves non-space characters, bounds 
       `Trial ${trial}: non-space content mismatch for input=${JSON.stringify(text)}`
     );
   }
+});
+
+// --- Smart Line Wrap Edge Cases (issue-9) ---
+
+test('issue-9 #1: splitCjkRun keeps small kana, prolonged sound marks, wave dash, and iteration marks intact in words', () => {
+  clearLayoutCaches();
+  const ctx = createProportionalCtx(20);
+
+  // Tokens must not pre-split small kana, prolonged marks, wave dashes, or iteration marks as standalone tokens
+  const tokens = segmentPhrases('ずっとパーティーあ〜あ時々');
+  for (const ch of ['っ', 'ー', 'ィ', '〜', '々']) {
+    assert.ok(
+      !tokens.includes(ch),
+      `Expected "${ch}" not to be pre-split as a standalone token, got: ${JSON.stringify(tokens)}`
+    );
+  }
+
+  // Wrapping must not break inside "ずっと" or "パーティー"
+  const text = 'あの日からずっとパーティーでいいんじゃない？';
+  const lines = wrapTextLines(ctx, text, 280);
+  assert.equal(lines.length, 2, `Expected 2 lines, got: ${JSON.stringify(lines)}`);
+  assert.ok(lines.some((l) => l.includes('ずっと')), `Split inside "ずっと": ${JSON.stringify(lines)}`);
+  assert.ok(lines.some((l) => l.includes('パーティー')), `Split inside "パーティー": ${JSON.stringify(lines)}`);
+});
+
+test('issue-9 #2: typographic apostrophe (U+2019) inside words stays attached and does not close outer quotes', () => {
+  clearLayoutCaches();
+  const ctx = createProportionalCtx(20);
+
+  // Contraction "don’t" must never split as "don’" / "t"
+  const en = wrapTextLines(ctx, 'I don’t wanna stop tonight', 180);
+  assert.ok(en.length >= 2);
+  assert.equal(en.join(' '), 'I don’t wanna stop tonight');
+  assert.ok(en.some((l) => l.includes('don’t')), `Split contraction don’t: ${JSON.stringify(en)}`);
+
+  // Word-internal U+2019 must not prematurely close an outer ‘...’ quotation
+  const quoted = wrapTextLines(ctx, 'She said ‘I don’t know’ forever', 280);
+  assert.ok(quoted.length >= 2);
+  assert.ok(
+    quoted.some((l) => l.includes('‘I don’t know’')),
+    `Outer single quotation was broken by word-internal apostrophe: ${JSON.stringify(quoted)}`
+  );
+});
+
+test('issue-9 #3: NBSP (U+00A0) protects only adjacent boundaries without disabling CJK segmentation or bracket nesting', () => {
+  clearLayoutCaches();
+  const ctx = createProportionalCtx(20);
+
+  const jpInput = '夜空に光る星を追いかけて\u00a0ずっと探してる';
+  const jpTokens = segmentPhrases(jpInput);
+  assert.ok(
+    jpTokens.length > 3,
+    `Expected CJK sentence with NBSP to be segmented instead of skipped as one token, got: ${JSON.stringify(jpTokens)}`
+  );
+
+  const jpLines = wrapTextLines(ctx, jpInput, 260);
+  assert.equal(jpLines.length, 2, `Expected 2 balanced lines, got: ${JSON.stringify(jpLines)}`);
+  assert.ok(
+    jpLines.some((l) => l.includes('追いかけて\u00a0ずっと')),
+    `Expected NBSP-joined phrase intact while wrapping at natural CJK boundary, got: ${JSON.stringify(jpLines)}`
+  );
+
+  // Bracketed Latin with NBSP must keep both bracket integrity and NBSP binding
+  const latinLines = wrapTextLines(ctx, 'hello (world\u00a0forever) today', 200);
+  assert.ok(
+    latinLines.some((l) => l.includes('(world\u00a0forever)')),
+    `Expected bracketed NBSP phrase intact: ${JSON.stringify(latinLines)}`
+  );
+});
+
+test('issue-9 #4: prefixW pruning excludes trimmed breakable space runs so repeated fullwidth spaces do not add extra lines', () => {
+  clearLayoutCaches();
+  const ctx = createProportionalCtx(20);
+
+  // "夜空に光る" (100px) and "星を追いかけて" (140px) each fit in maxWidth=140px.
+  // The 5 fullwidth spaces (100px) are trimmed at the soft break and must not trigger early pruning.
+  const lines = wrapTextLines(ctx, '夜空に光る\u3000\u3000\u3000\u3000\u3000星を追いかけて', 140);
+  assert.deepEqual(lines, ['夜空に光る', '星を追いかけて']);
+});
+
+test('issue-9 #5: leading indent plus overlong first token expands only the first token and preserves DP for trailing text', () => {
+  clearLayoutCaches();
+  const ctx = createProportionalCtx(20);
+
+  // Case A: indent (60px) + "あいうえお" (100px) = 160px > maxWidth (120px), while "あいうえお" alone fits.
+  // DP must survive instead of dropping the whole paragraph into naive grapheme fallback (which splits "言葉" into "言"/"葉").
+  const normalOver = wrapTextLines(ctx, '\u3000\u3000\u3000あいうえお 次の言葉です', 120);
+  assert.ok(normalOver[0].startsWith('\u3000\u3000\u3000'), `Leading indent lost: ${JSON.stringify(normalOver)}`);
+  assert.ok(
+    normalOver.some((l) => l.includes('言葉です')),
+    `Expected trailing clause preserved by DP without naive fallback, got: ${JSON.stringify(normalOver)}`
+  );
+  for (const line of normalOver) {
+    assert.ok(ctx.measureText(line).width <= 120, `Line exceeded maxWidth=120: ${JSON.stringify(normalOver)}`);
+    assert.ok(!line.endsWith(' '), `Trailing space not trimmed: ${JSON.stringify(normalOver)}`);
+  }
+
+  // Case B: extreme indent (100px) + first grapheme (20px) = 120px > maxWidth (100px).
+  // Line 1 accepts the minimum unit (indent + 1 grapheme) and keeps DP active for subsequent lines.
+  const extremeOver = wrapTextLines(ctx, '\u3000\u3000\u3000\u3000\u3000あいうえお\u3000次の言葉', 100);
+  assert.equal(extremeOver[0], '\u3000\u3000\u3000\u3000\u3000あ', `Expected minimum unit on line 1, got: ${JSON.stringify(extremeOver)}`);
+  assert.ok(
+    extremeOver.some((l) => l === '次の言葉'),
+    `Expected subsequent lines to retain DP and trim fullwidth break space, got: ${JSON.stringify(extremeOver)}`
+  );
 });
