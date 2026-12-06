@@ -68,8 +68,9 @@ node --test tests
 ### 3. 書き出しパイプライン
 | パス | 役割 |
 | :--- | :--- |
-| `src/video-exporter.js` | CFR 30fps 静止スキップ計画、並列 GOP Worker と段階的フォールバックの制御、工程別プロファイリングログ |
-| `src/export-worker.js` | `OffscreenCanvas` + WebCodecs / MediaBunny を用い、カスタム書体の `self.fonts` 登録と裏スレッドでの WebM 生成を担う Module Worker |
+| `src/mov-muxer.js` | QuickTime File Format 準拠の純 JS 透過 PNG-in-MOV（`'png '` / `depth=32` / CFR 30fps ゼロコピー `stco`・`co64`）組み立て・ゼロコピー Blob 部品生成・バイナリ検査 |
+| `src/video-exporter.js` | 透過 MOV（並列 PNG Worker）・黒背景 MP4（WebM 自動フォールバック付）・透過軽量 WebM（並列 GOP Worker）の 3 本立て制御、CFR 30fps 静止スキップ計画、プロファイリングログ |
+| `src/export-worker.js` | `OffscreenCanvas` + WebCodecs / MediaBunny を用い、カスタム書体の `self.fonts` 登録と裏スレッドでの並列 PNG セグメント・WebM・MP4 生成を担う Module Worker |
 | `src/subtitle-exporter.js` | 文節折り返し反映 SRT、AviUtl EXO バイナリ（CP932・UTF-16LE hex・サロゲートペア境界保護）、背景帯 PNG 生成、ダウンロード起動 |
 
 ### 4. 国際化・ロギング
@@ -154,7 +155,8 @@ stateDiagram-v2
 | `tests/font-loader.test.mjs` | 安全な内部ファミリ名生成、拡張子除去、PC 書体重複排除・Regular 優先ソート、検索フィルタ、`FontFace` 登録・解放、`queryLocalFonts` 非対応エラー処理 |
 | `tests/subtitle-exporter.test.mjs` | 折り返し改行と間奏時刻の SRT / EXO 反映、EXO 座標一致、ASCII ローカル書体出力とフォールバック、サロゲートペア境界保護 |
 | `tests/canvas-renderer.test.mjs` | 間奏中のアクティブ行 `-1` 返却・ハイライト減衰・スクロール維持、チェッカーパターンキャッシュ、黒帯・2 状態スプライトキャッシュ再利用 |
-| `tests/video-exporter.test.mjs` | CFR 30fps 静止スキップ計画、エンコーダ設定解決、Worker 優先起動・メインスレッドフォールバック、ハードウェア加速リトライ、プロファイリングログ、キャンセル時 `IDLE` 復帰 |
+| `tests/mov-muxer.test.mjs` | QuickTime `'png '` (`depth=32`) コンテナ組み立て、CFR 30fps ゼロコピー `stco` 再利用、`co64` 64-bit オフセット、ゼロコピー Blob 部品一致、不正 PNG 拒否 |
+| `tests/video-exporter.test.mjs` | CFR 30fps 静止スキップ計画、透過 MOV（メイン／並列 PNG Worker）書き出し、黒背景 MP4 と WebM 自動フォールバック、Worker 優先起動・ハードウェア加速リトライ、キャンセル時 `IDLE` 復帰 |
 | `tests/ui-controller.test.mjs` | ヘルプモーダル・PC 書体検索モーダル開閉時のフォーカストラップ、背面 `.page-shell` の `inert` 切替、元トリガーへのフォーカス復帰、重複オープン保護 |
 
 </details>

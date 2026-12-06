@@ -7,6 +7,7 @@ import {
   PHRASE_CACHE_LIMIT,
   buildLayoutBlocks,
   clearLayoutCaches,
+  computeBandGeometry,
   computeTextPlacement,
   createRenderSnapshot,
   getCueTiming,
@@ -617,11 +618,13 @@ test('issue-9 #5: leading indent plus overlong first token expands only the firs
   );
 });
 
-// --- issue-10: Band-only auto-crop and default band opacity ---
+// --- issue-10 & outer-fade: Band-only auto-crop, outer fade geometry, and safe-zone placement ---
 
-test('issue-10: DEFAULT_STYLE sets bgOpacity to 0.85 and resolveEffectiveDimensions crops band width with even rounding', () => {
+test('issue-10: DEFAULT_STYLE and resolveEffectiveDimensions crop solid + outer fade width with even rounding', () => {
   assert.equal(DEFAULT_STYLE.bgOpacity, 0.85);
   assert.equal(DEFAULT_STYLE.bandOnly, false);
+  assert.equal(DEFAULT_STYLE.bandWidthPct, 36);
+  assert.equal(DEFAULT_STYLE.bandFadePct, 12);
 
   const cropped = resolveEffectiveDimensions({
     resolutionKey: 'band-only',
@@ -629,15 +632,18 @@ test('issue-10: DEFAULT_STYLE sets bgOpacity to 0.85 and resolveEffectiveDimensi
     height: 1080,
     baseWidth: 1920,
     baseHeight: 1080,
-    bandWidthPct: 44
+    bandWidthPct: 36,
+    bandFadePct: 12
   });
-  // 1920 * 0.44 = 844.8 -> round 845 -> even 846
-  assert.deepEqual(cropped, { width: 846, height: 1080, bandOnly: true });
+  // solidW = round(1920 * 0.36) = 691, fadeW = round(1920 * 0.12) = 230 -> sum 921 -> even 922
+  assert.deepEqual(cropped, { width: 922, height: 1080, bandOnly: true });
 
   const fullPlacement = computeTextPlacement({
     width: 1920,
     height: 1080,
-    bandWidthPct: 44,
+    baseWidth: 1920,
+    bandWidthPct: 36,
+    bandFadePct: 12,
     bandOnly: false,
     position: 'left',
     textAlign: 'left',
@@ -647,16 +653,146 @@ test('issue-10: DEFAULT_STYLE sets bgOpacity to 0.85 and resolveEffectiveDimensi
   const bandOnlyPlacement = computeTextPlacement({
     width: cropped.width,
     height: cropped.height,
-    bandWidthPct: 44,
+    baseWidth: 1920,
+    bandWidthPct: 36,
+    bandFadePct: 12,
     bandOnly: true,
     position: 'left',
     textAlign: 'left',
     marginX: 56,
     focusYPct: 42
   });
-  assert.equal(bandOnlyPlacement.bandW, 846);
-  assert.ok(
-    Math.abs(bandOnlyPlacement.maxTextW - fullPlacement.maxTextW) <= 1,
-    `Expected band-only maxTextW (${bandOnlyPlacement.maxTextW}) to match full-frame band (${fullPlacement.maxTextW})`
-  );
+  assert.equal(bandOnlyPlacement.bandW, 922);
+  assert.equal(bandOnlyPlacement.solidW, fullPlacement.solidW);
+  assert.equal(bandOnlyPlacement.maxTextW, fullPlacement.maxTextW);
+});
+
+test('outer-fade: computeBandGeometry separates solid lyrics stage from outer fade and clamps to canvas width', () => {
+  const normal = computeBandGeometry({
+    width: 1920,
+    bandWidthPct: 36,
+    bandFadePct: 12,
+    bandOnly: false
+  });
+  assert.equal(normal.solidW, 691);
+  assert.equal(normal.fadeW, 230);
+  assert.equal(normal.totalBandW, 921);
+  assert.ok(Math.abs(normal.effectiveFadePct - (230 / 921) * 100) < 1e-6);
+
+  const clamped = computeBandGeometry({
+    width: 1920,
+    bandWidthPct: 80,
+    bandFadePct: 40,
+    bandOnly: false
+  });
+  assert.equal(clamped.solidW, 1536);
+  assert.equal(clamped.fadeW, 384);
+  assert.equal(clamped.totalBandW, 1920);
+
+  const fullSolid = computeBandGeometry({
+    width: 1920,
+    bandWidthPct: 100,
+    bandFadePct: 12,
+    bandOnly: false
+  });
+  assert.equal(fullSolid.solidW, 1920);
+  assert.equal(fullSolid.fadeW, 0);
+  assert.equal(fullSolid.totalBandW, 1920);
+  assert.equal(fullSolid.effectiveFadePct, 0);
+
+  const noFade = computeBandGeometry({
+    width: 1920,
+    bandWidthPct: 36,
+    bandFadePct: 0,
+    bandOnly: false
+  });
+  assert.equal(noFade.solidW, 691);
+  assert.equal(noFade.fadeW, 0);
+  assert.equal(noFade.totalBandW, 691);
+  assert.equal(noFade.effectiveFadePct, 0);
+
+  const bandOnlyWithBase = computeBandGeometry({
+    width: 922,
+    baseWidth: 1920,
+    bandWidthPct: 36,
+    bandFadePct: 12,
+    bandOnly: true
+  });
+  assert.equal(bandOnlyWithBase.solidW, 691);
+  assert.equal(bandOnlyWithBase.fadeW, 231);
+  assert.equal(bandOnlyWithBase.totalBandW, 922);
+
+  const bandOnlyFallback = computeBandGeometry({
+    width: 922,
+    bandWidthPct: 36,
+    bandFadePct: 12,
+    bandOnly: true
+  });
+  assert.equal(bandOnlyFallback.solidW, 692);
+  assert.equal(bandOnlyFallback.fadeW, 230);
+  assert.equal(bandOnlyFallback.totalBandW, 922);
+});
+
+test('outer-fade: computeTextPlacement is invariant to bandFadePct and keeps text strictly inside solidW', () => {
+  const combos = [
+    { position: 'left', textAlign: 'left' },
+    { position: 'left', textAlign: 'right' },
+    { position: 'right', textAlign: 'right' },
+    { position: 'right', textAlign: 'left' }
+  ];
+
+  for (const combo of combos) {
+    const p0 = computeTextPlacement({
+      width: 1920,
+      height: 1080,
+      bandWidthPct: 36,
+      bandFadePct: 0,
+      bandOnly: false,
+      position: combo.position,
+      textAlign: combo.textAlign,
+      marginX: 56,
+      focusYPct: 42
+    });
+    const p12 = computeTextPlacement({
+      width: 1920,
+      height: 1080,
+      bandWidthPct: 36,
+      bandFadePct: 12,
+      bandOnly: false,
+      position: combo.position,
+      textAlign: combo.textAlign,
+      marginX: 56,
+      focusYPct: 42
+    });
+    const p40 = computeTextPlacement({
+      width: 1920,
+      height: 1080,
+      bandWidthPct: 36,
+      bandFadePct: 40,
+      bandOnly: false,
+      position: combo.position,
+      textAlign: combo.textAlign,
+      marginX: 56,
+      focusYPct: 42
+    });
+
+    // Metamorphic invariant: changing outer fade width must never move or re-wrap text
+    assert.equal(p12.textX, p0.textX);
+    assert.equal(p40.textX, p0.textX);
+    assert.equal(p12.maxTextW, p0.maxTextW);
+    assert.equal(p40.maxTextW, p0.maxTextW);
+    assert.equal(p12.exoPosX, p0.exoPosX);
+    assert.equal(p40.exoPosX, p0.exoPosX);
+
+    // Safe-zone invariant: text span must lie strictly within solidW, never entering fadeW
+    const solidStart = combo.position === 'left' ? 0 : (1920 - p12.solidW);
+    const solidEnd = combo.position === 'left' ? p12.solidW : 1920;
+    const textStart = p12.align === 'left' ? p12.textX : (p12.textX - p12.maxTextW);
+    const textEnd = p12.align === 'left' ? (p12.textX + p12.maxTextW) : p12.textX;
+
+    assert.ok(
+      textStart >= solidStart && textEnd <= solidEnd,
+      `Expected text [${textStart}, ${textEnd}] inside solid [${solidStart}, ${solidEnd}] for ${combo.position}+${combo.textAlign}`
+    );
+  }
 });

@@ -429,10 +429,114 @@ async function runFastShowExistingExport({ mb, offCanvas, octx, snapshot, bgType
   }
 }
 
-async function runWorkerOfflineExport({ snapshot, bgType, mediabunnyUrl }) {
+async function runEncodePngSegment({ segmentIndex, slots, snapshot }) {
+  aborted = false;
+  const segStart = performance.now();
+
+  if (typeof OffscreenCanvas !== 'function') {
+    self.postMessage({
+      type: 'png-segment-error',
+      segmentIndex,
+      reason: 'OffscreenCanvas unavailable in worker'
+    });
+    return;
+  }
+
+  const width = snapshot.width;
+  const height = snapshot.height;
+  const offCanvas = new OffscreenCanvas(width, height);
+  const octx = offCanvas.getContext('2d', { alpha: true });
+  if (!octx || typeof offCanvas.convertToBlob !== 'function') {
+    self.postMessage({
+      type: 'png-segment-error',
+      segmentIndex,
+      reason: 'OffscreenCanvas 2D context or convertToBlob unavailable in worker'
+    });
+    return;
+  }
+
+  let renderMs = 0;
+  let encodeMs = 0;
+  const results = [];
+  const transferables = [];
+  let lastProgressAt = performance.now();
+
+  try {
+    await ensureWorkerCustomFont(snapshot.customFont);
+
+    for (let k = 0; k < slots.length; k++) {
+      if (aborted) {
+        self.postMessage({ type: 'png-segment-canceled', segmentIndex });
+        return;
+      }
+
+      const slot = slots[k];
+      const rStart = performance.now();
+      octx.clearRect(0, 0, width, height);
+      renderLyricCardToContext(octx, width, height, slot.time, 'transparent', snapshot);
+      renderMs += performance.now() - rStart;
+
+      const eStart = performance.now();
+      const blob = await offCanvas.convertToBlob({ type: 'image/png' });
+      if (!blob) {
+        throw new Error('OffscreenCanvas.convertToBlob(image/png) returned null');
+      }
+      const buffer = await blob.arrayBuffer();
+      encodeMs += performance.now() - eStart;
+
+      results.push({ slotIndex: slot.slotIndex, buffer });
+      transferables.push(buffer);
+
+      const now = performance.now();
+      if (k === slots.length - 1 || (now - lastProgressAt) >= 60) {
+        lastProgressAt = now;
+        self.postMessage({
+          type: 'png-segment-progress',
+          segmentIndex,
+          done: k + 1,
+          total: slots.length
+        });
+      }
+    }
+
+    if (aborted) {
+      self.postMessage({ type: 'png-segment-canceled', segmentIndex });
+      return;
+    }
+
+    self.postMessage(
+      {
+        type: 'png-segment-complete',
+        segmentIndex,
+        results,
+        metrics: {
+          renderMs: Number(renderMs.toFixed(2)),
+          encodeMs: Number(encodeMs.toFixed(2)),
+          totalMs: Number((performance.now() - segStart).toFixed(2))
+        }
+      },
+      transferables
+    );
+  } catch (err) {
+    if (aborted) {
+      self.postMessage({ type: 'png-segment-canceled', segmentIndex });
+      return;
+    }
+    self.postMessage({
+      type: 'png-segment-error',
+      segmentIndex,
+      reason: err instanceof Error ? err.message : String(err)
+    });
+  } finally {
+    clearRendererCaches();
+  }
+}
+
+async function runWorkerOfflineExport({ snapshot, bgType, format = 'webm', mediabunnyUrl }) {
   aborted = false;
   const totalStart = performance.now();
-  const isTransparent = bgType === 'transparent';
+  const isMp4 = format === 'mp4';
+  const isTransparent = !isMp4 && bgType === 'transparent';
   const framePlan = buildExportFramePlan(snapshot.cues, snapshot.scrollMs, snapshot.totalDuration, 30);
 
   if (typeof OffscreenCanvas !== 'function' || typeof VideoEncoder === 'undefined') {
@@ -465,17 +569,18 @@ async function runWorkerOfflineExport({ snapshot, bgType, mediabunnyUrl }) {
   try {
     await ensureWorkerCustomFont(snapshot.customFont);
     const mb = await loadMediabunnyInWorker(mediabunnyUrl);
-    if (!mb || !mb.Output || !mb.BufferTarget || !mb.WebMOutputFormat || !mb.CanvasSource) {
+    const hasFormatCtor = isMp4 ? Boolean(mb && mb.Mp4OutputFormat) : Boolean(mb && mb.WebMOutputFormat);
+    if (!mb || !mb.Output || !mb.BufferTarget || !hasFormatCtor || !mb.CanvasSource) {
       self.postMessage({
         type: 'error',
-        reason: 'mediabunny exports unavailable in worker',
+        reason: `mediabunny ${format} exports unavailable in worker`,
         fallback: true
       });
       return;
     }
 
-    // Fast path: VP9 show_existing_frame (0ms static frame injection via EncodedVideoPacketSource)
-    if (mb.EncodedVideoPacketSource && mb.EncodedPacket && typeof VideoFrame === 'function') {
+    // Fast path: VP9 show_existing_frame (WebM only; never used for H.264/MP4)
+    if (!isMp4 && mb.EncodedVideoPacketSource && mb.EncodedPacket && typeof VideoFrame === 'function') {
       try {
         const handled = await runFastShowExistingExport({
           mb,
@@ -493,8 +598,11 @@ async function runWorkerOfflineExport({ snapshot, bgType, mediabunnyUrl }) {
       }
     }
 
-    const encoderOpts = resolveExportEncoderOptions(mb, { isTransparent });
-    const started = await startOfflineOutputWithFallback(mb, offCanvas, encoderOpts, null);
+    const encoderOpts = resolveExportEncoderOptions(mb, {
+      isTransparent,
+      codec: isMp4 ? 'avc' : 'vp9'
+    });
+    const started = await startOfflineOutputWithFallback(mb, offCanvas, encoderOpts, null, format);
     const { target, output } = started;
     source = started.source;
     usedOptions = started.usedOptions;
@@ -579,10 +687,13 @@ async function runWorkerOfflineExport({ snapshot, bgType, mediabunnyUrl }) {
     }
 
     const suffix = isTransparent ? 'alpha' : 'black';
-    const filename = `${snapshot.title}_${suffix}.webm`;
+    const ext = isMp4 ? 'mp4' : 'webm';
+    const mimeType = isMp4 ? 'video/mp4' : 'video/webm';
+    const filename = `${snapshot.title}_${suffix}.${ext}`;
     const metrics = {
-      engine: 'webcodecs-worker',
+      engine: isMp4 ? 'webcodecs-worker-mp4' : 'webcodecs-worker',
       bgType,
+      format,
       codec: usedOptions ? usedOptions.codec : null,
       latencyMode: usedOptions ? (usedOptions.latencyMode || 'default') : null,
       hardwareAcceleration: usedOptions ? (usedOptions.hardwareAcceleration || 'default') : null,
@@ -603,6 +714,7 @@ async function runWorkerOfflineExport({ snapshot, bgType, mediabunnyUrl }) {
         type: 'complete',
         buffer,
         filename,
+        mimeType,
         metrics
       },
       [buffer]
@@ -854,6 +966,16 @@ self.onmessage = (ev) => {
     runEncodeSegment(msg).catch((err) => {
       self.postMessage({
         type: 'segment-error',
+        segmentIndex: msg.segmentIndex,
+        reason: err instanceof Error ? err.message : String(err)
+      });
+    });
+    return;
+  }
+  if (msg.type === 'encode-png-segment') {
+    runEncodePngSegment(msg).catch((err) => {
+      self.postMessage({
+        type: 'png-segment-error',
         segmentIndex: msg.segmentIndex,
         reason: err instanceof Error ? err.message : String(err)
       });

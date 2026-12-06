@@ -348,9 +348,17 @@
             <div class="field">
               <div class="field-label-row">
                 <label for="rangeBandWidth" class="phrase" data-i18n-html="detail.bandWidthHtml"></label>
-                <span id="valBandWidth" class="field-val mono">44%</span>
+                <span id="valBandWidth" class="field-val mono">36%</span>
               </div>
-              <input id="rangeBandWidth" type="range" min="20" max="100" step="1" value="44" class="draft-range" />
+              <input id="rangeBandWidth" type="range" min="20" max="100" step="1" value="36" class="draft-range" />
+            </div>
+
+            <div class="field">
+              <div class="field-label-row">
+                <label for="rangeBandFade" class="phrase" data-i18n-html="detail.bandFadeHtml"></label>
+                <span id="valBandFade" class="field-val mono">12%</span>
+              </div>
+              <input id="rangeBandFade" type="range" min="0" max="40" step="1" value="12" class="draft-range" />
             </div>
 
             <div class="field">
@@ -450,18 +458,24 @@
                 <p class="export-desc phrase" data-i18n-html="export.videoDescHtml"></p>
               </div>
               <div class="export-actions">
-                <button id="btnExportWebmAlpha" type="button" class="key-btn key-btn--primary phrase">
+                <button id="btnExportMovAlpha" type="button" class="key-btn key-btn--primary phrase">
                   <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16" />
                   </svg>
-                  <span data-i18n-html="export.videoAlphaHtml"></span>
+                  <span data-i18n-html="export.videoMovAlphaHtml"></span>
                 </button>
-                <button id="btnExportWebmBlack" type="button" class="key-btn phrase">
+                <button id="btnExportMp4Black" type="button" class="key-btn phrase">
                   <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <rect x="4" y="5" width="16" height="14" rx="1" />
                     <path d="M10 9l5 3-5 3V9z" />
                   </svg>
-                  <span data-i18n-html="export.videoBlackHtml"></span>
+                  <span data-i18n-html="export.videoMp4BlackHtml"></span>
+                </button>
+                <button id="btnExportWebmAlpha" type="button" class="key-btn phrase">
+                  <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16" />
+                  </svg>
+                  <span data-i18n-html="export.videoWebmAlphaHtml"></span>
                 </button>
               </div>
             </div>
@@ -496,6 +510,23 @@
               </div>
             </div>
           </div>
+
+          <details id="exportHints" class="export-hints">
+            <summary class="phrase">
+              <span data-i18n-html="export.hintsSummaryHtml"></span>
+              <svg class="ui-icon export-hints-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+            </summary>
+            <div class="export-hints-body">
+              <ul class="export-hints-list">
+                <li class="phrase" data-i18n-html="export.hintMovHtml"></li>
+                <li class="phrase" data-i18n-html="export.hintMp4Html"></li>
+                <li class="phrase" data-i18n-html="export.hintWebmHtml"></li>
+                <li class="phrase" data-i18n-html="export.hintSubtitlesHtml"></li>
+              </ul>
+            </div>
+          </details>
 
           <div id="recordStatus" class="record-status" hidden>
             <span id="recordStatusText" class="mono"></span>

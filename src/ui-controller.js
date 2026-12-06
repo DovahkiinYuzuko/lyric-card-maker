@@ -91,6 +91,8 @@ export function collectElements(doc = document) {
     btnOpacityDark: doc.getElementById('btnOpacityDark'),
     rangeBandWidth: doc.getElementById('rangeBandWidth'),
     valBandWidth: doc.getElementById('valBandWidth'),
+    rangeBandFade: doc.getElementById('rangeBandFade'),
+    valBandFade: doc.getElementById('valBandFade'),
     rangeFontSize: doc.getElementById('rangeFontSize'),
     valFontSize: doc.getElementById('valFontSize'),
     rangeLineGap: doc.getElementById('rangeLineGap'),
@@ -112,8 +114,9 @@ export function collectElements(doc = document) {
     btnOpenHelpLyrics: doc.getElementById('btnOpenHelpLyrics'),
     helpModalBackdrop: doc.getElementById('helpModalBackdrop'),
     btnCloseHelp: doc.getElementById('btnCloseHelp'),
+    btnExportMovAlpha: doc.getElementById('btnExportMovAlpha'),
     btnExportWebmAlpha: doc.getElementById('btnExportWebmAlpha'),
-    btnExportWebmBlack: doc.getElementById('btnExportWebmBlack'),
+    btnExportMp4Black: doc.getElementById('btnExportMp4Black'),
     btnExportSrt: doc.getElementById('btnExportSrt'),
     btnExportExo: doc.getElementById('btnExportExo'),
     btnExportBgPng: doc.getElementById('btnExportBgPng'),
@@ -170,6 +173,7 @@ export function createUiController({ el, getT, onSeekCue, doc } = {}) {
     el.btnOpacityDefault,
     el.btnOpacityDark,
     el.rangeBandWidth,
+    el.rangeBandFade,
     el.rangeFontSize,
     el.rangeLineGap,
     el.rangeFocusY,
@@ -180,8 +184,9 @@ export function createUiController({ el, getT, onSeekCue, doc } = {}) {
     el.lrcInput,
     el.inputLrcFile,
     el.btnLoadSample,
+    el.btnExportMovAlpha,
     el.btnExportWebmAlpha,
-    el.btnExportWebmBlack,
+    el.btnExportMp4Black,
     el.btnExportSrt,
     el.btnExportExo,
     el.btnExportBgPng
@@ -310,6 +315,12 @@ export function createUiController({ el, getT, onSeekCue, doc } = {}) {
 
     el.rangeBandWidth.value = String(state.bandWidthPct);
     el.valBandWidth.textContent = `${state.bandWidthPct}%`;
+
+    if (el.rangeBandFade && el.valBandFade) {
+      const fadePct = Number.isFinite(state.bandFadePct) ? state.bandFadePct : 12;
+      el.rangeBandFade.value = String(fadePct);
+      el.valBandFade.textContent = `${fadePct}%`;
+    }
 
     el.rangeFontSize.value = String(state.fontSize);
     el.valFontSize.textContent = `${state.fontSize}px`;

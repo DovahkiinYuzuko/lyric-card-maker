@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { DEFAULT_STYLE } from '../src/layout-engine.js';
-import { clearRendererCaches, drawFadeBand, drawPreviewBackdrop, renderLyricCardToContext } from '../src/canvas-renderer.js';
+import { clearRendererCaches, computeFadeBandAlphaAt, drawFadeBand, drawPreviewBackdrop, renderLyricCardToContext } from '../src/canvas-renderer.js';
 
 function createRecordingContext() {
   const drawn = [];
@@ -296,7 +296,7 @@ test('drawPreviewBackdrop falls back cleanly when bgImage has zero dimensions', 
   assert.ok(fillCalls.length >= 1);
 });
 
-test('issue-10: drawFadeBand keeps edge fade gradient across full width when bandOnly is true', () => {
+test('issue-10: drawFadeBand keeps outer edge fade gradient when bandOnly is true', () => {
   const gradCalls = [];
   const fillCalls = [];
   const ctx = {
@@ -318,20 +318,93 @@ test('issue-10: drawFadeBand keeps edge fade gradient across full width when ban
     }
   };
 
-  drawFadeBand(ctx, 846, 1080, {
+  drawFadeBand(ctx, 922, 1080, {
     ...DEFAULT_STYLE,
     resolutionKey: 'band-only',
     bandOnly: true,
-    bandWidthPct: 100,
+    baseWidth: 1920,
+    bandWidthPct: 36,
+    bandFadePct: 12,
     position: 'right',
     bgOpacity: 0.85
   });
   assert.equal(gradCalls.length, 1);
-  assert.deepEqual(gradCalls[0].args, [846, 0, 0, 0]);
+  assert.deepEqual(gradCalls[0].args, [922, 0, 0, 0]);
   assert.equal(gradCalls[0].stops[0][1], 'rgba(0, 0, 0, 0.85)');
-  assert.equal(gradCalls[0].stops[2][1], 'rgba(0, 0, 0, 0)');
+  assert.equal(gradCalls[0].stops[gradCalls[0].stops.length - 1][1], 'rgba(0, 0, 0, 0)');
+  assert.ok(gradCalls[0].stops.length >= 16, 'Smootherstep gradient should emit multi-stop smooth curve');
   assert.equal(fillCalls.length, 1);
-  assert.deepEqual(fillCalls[0].args, [0, 0, 846, 1080]);
+  assert.deepEqual(fillCalls[0].args, [0, 0, 922, 1080]);
+});
+
+test('outer-fade: drawFadeBand keeps solidW at uniform bgOpacity and fades only across outer fadeW', () => {
+  const gradCalls = [];
+  const fillCalls = [];
+  const ctx = {
+    fillStyle: '',
+    createLinearGradient(...args) {
+      const stops = [];
+      const grad = {
+        args,
+        stops,
+        addColorStop(offset, color) {
+          stops.push([offset, color]);
+        }
+      };
+      gradCalls.push(grad);
+      return grad;
+    },
+    fillRect(...args) {
+      fillCalls.push({ fillStyle: this.fillStyle, args });
+    }
+  };
+
+  drawFadeBand(ctx, 1920, 1080, {
+    ...DEFAULT_STYLE,
+    bandOnly: false,
+    bandWidthPct: 36,
+    bandFadePct: 12,
+    position: 'right',
+    bgOpacity: 0.85
+  });
+  // solidW = 691, fadeW = 230, totalBandW = 921 -> startX = 1920 - 921 = 999
+  assert.equal(gradCalls.length, 1);
+  assert.deepEqual(gradCalls[0].args, [1920, 0, 999, 0]);
+  assert.equal(fillCalls.length, 1);
+  assert.deepEqual(fillCalls[0].args, [999, 0, 921, 1080]);
+  // Solid region runs from stop 0 to solidW / totalBandW = 691 / 921 ≈ 0.7503
+  assert.equal(gradCalls[0].stops[0][0], 0);
+  assert.equal(gradCalls[0].stops[0][1], 'rgba(0, 0, 0, 0.85)');
+  assert.ok(Math.abs(gradCalls[0].stops[1][0] - (691 / 921)) < 0.001);
+  assert.equal(gradCalls[0].stops[1][1], 'rgba(0, 0, 0, 0.85)');
+  assert.equal(gradCalls[0].stops[gradCalls[0].stops.length - 1][0], 1);
+  assert.equal(gradCalls[0].stops[gradCalls[0].stops.length - 1][1], 'rgba(0, 0, 0, 0)');
+});
+
+test('issue-11: computeFadeBandAlphaAt produces monotonic C2-smooth fade curve without Mach-band kink', () => {
+  // Default 55% fade keeps solid alpha in inner 45%, then smoothly decays to 0 at 1.0
+  assert.equal(computeFadeBandAlphaAt(0, 0.85, 55), 0.85);
+  assert.equal(computeFadeBandAlphaAt(0.45, 0.85, 55), 0.85);
+  assert.equal(computeFadeBandAlphaAt(1.0, 0.85, 55), 0);
+
+  // Midpoint of fade zone (0.45 + 0.55 * 0.5 = 0.725) is exactly half of maxAlpha
+  assert.ok(Math.abs(computeFadeBandAlphaAt(0.725, 0.85, 55) - 0.425) < 1e-6);
+
+  // Monotonically non-increasing and smooth (tiny slope near start and end of fade zone)
+  let prev = computeFadeBandAlphaAt(0, 0.85, 55);
+  for (let i = 1; i <= 100; i++) {
+    const cur = computeFadeBandAlphaAt(i / 100, 0.85, 55);
+    assert.ok(cur <= prev + 1e-9);
+    prev = cur;
+  }
+  const startSlope = Math.abs(computeFadeBandAlphaAt(0.46, 0.85, 55) - computeFadeBandAlphaAt(0.45, 0.85, 55));
+  const endSlope = Math.abs(computeFadeBandAlphaAt(1.0, 0.85, 55) - computeFadeBandAlphaAt(0.99, 0.85, 55));
+  assert.ok(startSlope < 0.005, `Start of fade should have near-zero slope, got ${startSlope}`);
+  assert.ok(endSlope < 0.005, `End of fade should have near-zero slope, got ${endSlope}`);
+
+  // 0% fade keeps solid edge until end
+  assert.equal(computeFadeBandAlphaAt(0.99, 0.85, 0), 0.85);
+  assert.equal(computeFadeBandAlphaAt(1.0, 0.85, 0), 0);
 });
 
 test('issue-10: drawPreviewBackdrop supports light mode and cover-scaled video mode with readyState fallback', () => {

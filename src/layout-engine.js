@@ -74,7 +74,8 @@ export const DEFAULT_STYLE = Object.freeze({
   fontKey: 'Yu Gothic',
   customFont: null,
   bgOpacity: 0.85,
-  bandWidthPct: 44,
+  bandWidthPct: 36,
+  bandFadePct: 12,
   fontSize: 40,
   lineGap: 34,
   focusYPct: 42,
@@ -83,20 +84,81 @@ export const DEFAULT_STYLE = Object.freeze({
   lastDuration: 4.0
 });
 
+export function computeBandGeometry({
+  width,
+  baseWidth,
+  bandWidthPct = DEFAULT_STYLE.bandWidthPct,
+  bandFadePct = DEFAULT_STYLE.bandFadePct,
+  bandOnly = false
+}) {
+  const safeW = Number.isFinite(width) && width > 0 ? Math.round(width) : 1920;
+  const solidPct = Number.isFinite(bandWidthPct)
+    ? Math.max(0, Math.min(100, bandWidthPct))
+    : DEFAULT_STYLE.bandWidthPct;
+  const fadePct = Number.isFinite(bandFadePct)
+    ? Math.max(0, Math.min(100, bandFadePct))
+    : DEFAULT_STYLE.bandFadePct;
+
+  if (bandOnly) {
+    const totalBandW = safeW;
+    if (fadePct <= 0) {
+      return Object.freeze({
+        solidW: totalBandW,
+        fadeW: 0,
+        totalBandW,
+        effectiveFadePct: 0
+      });
+    }
+    let solidW;
+    if (Number.isFinite(baseWidth) && baseWidth > 0) {
+      solidW = Math.min(totalBandW, Math.round(baseWidth * (solidPct / 100)));
+    } else {
+      const denom = solidPct + fadePct;
+      solidW = denom > 0 ? Math.round(totalBandW * (solidPct / denom)) : totalBandW;
+    }
+    const fadeW = Math.max(0, totalBandW - solidW);
+    const effectiveFadePct = totalBandW > 0 ? (fadeW / totalBandW) * 100 : 0;
+    return Object.freeze({
+      solidW,
+      fadeW,
+      totalBandW,
+      effectiveFadePct
+    });
+  }
+
+  const solidW = Math.round(safeW * (solidPct / 100));
+  const rawFadeW = Math.round(safeW * (fadePct / 100));
+  const fadeW = Math.min(rawFadeW, Math.max(0, safeW - solidW));
+  const totalBandW = solidW + fadeW;
+  const effectiveFadePct = totalBandW > 0 ? (fadeW / totalBandW) * 100 : 0;
+  return Object.freeze({
+    solidW,
+    fadeW,
+    totalBandW,
+    effectiveFadePct
+  });
+}
+
 export function resolveEffectiveDimensions({
   resolutionKey,
   width,
   height,
   baseWidth,
   baseHeight,
-  bandWidthPct
+  bandWidthPct,
+  bandFadePct = DEFAULT_STYLE.bandFadePct
 }) {
   if (resolutionKey === 'band-only') {
     const refW = Number.isFinite(baseWidth) && baseWidth > 0 ? baseWidth : (Number.isFinite(width) && width > 0 ? width : 1920);
     const refH = Number.isFinite(baseHeight) && baseHeight > 0 ? baseHeight : (Number.isFinite(height) && height > 0 ? height : 1080);
-    const pct = Number.isFinite(bandWidthPct) ? Math.max(20, Math.min(100, bandWidthPct)) : 44;
-    const rawW = Math.max(240, Math.round(refW * (pct / 100)));
-    const evenW = rawW % 2 === 0 ? rawW : rawW + 1;
+    const geom = computeBandGeometry({
+      width: refW,
+      bandWidthPct: Number.isFinite(bandWidthPct) ? Math.max(20, Math.min(100, bandWidthPct)) : DEFAULT_STYLE.bandWidthPct,
+      bandFadePct,
+      bandOnly: false
+    });
+    const rawW = Math.max(240, Math.min(refW, geom.totalBandW));
+    const evenW = rawW % 2 === 0 ? rawW : Math.min(refW % 2 === 0 ? refW : refW + 1, rawW + 1);
     const evenH = refH % 2 === 0 ? refH : refH + 1;
     return Object.freeze({ width: evenW, height: evenH, bandOnly: true });
   }
@@ -909,15 +971,24 @@ export function easeOutCubic(x) {
 export function computeTextPlacement({
   width,
   height,
+  baseWidth,
   bandWidthPct,
+  bandFadePct = DEFAULT_STYLE.bandFadePct,
   bandOnly = false,
   position,
   textAlign,
   marginX,
   focusYPct
 }) {
-  const bandW = bandOnly ? width : Math.round(width * (bandWidthPct / 100));
-  const maxTextW = Math.max(140, bandW - marginX * 1.6);
+  const { solidW, fadeW, totalBandW } = computeBandGeometry({
+    width,
+    baseWidth,
+    bandWidthPct,
+    bandFadePct,
+    bandOnly
+  });
+  const bandW = totalBandW;
+  const maxTextW = Math.max(140, solidW - marginX * 2);
 
   let textX;
   let align;
@@ -927,7 +998,7 @@ export function computeTextPlacement({
       textX = marginX;
     } else {
       align = 'right';
-      textX = Math.max(marginX + 100, bandW - marginX * 0.85);
+      textX = Math.max(marginX + 100, solidW - marginX);
     }
   } else {
     if (textAlign === 'right') {
@@ -935,7 +1006,7 @@ export function computeTextPlacement({
       textX = width - marginX;
     } else {
       align = 'left';
-      textX = Math.min(width - marginX - 100, width - bandW + marginX * 0.85);
+      textX = Math.min(width - marginX - 100, width - solidW + marginX);
     }
   }
 
@@ -946,6 +1017,8 @@ export function computeTextPlacement({
 
   return Object.freeze({
     bandW,
+    solidW,
+    fadeW,
     maxTextW,
     align,
     textX,
@@ -1052,6 +1125,7 @@ export function createRenderSnapshot(state) {
     customFont: customFontCopy,
     bgOpacity: state.bgOpacity,
     bandWidthPct: state.bandWidthPct,
+    bandFadePct: state.bandFadePct,
     fontSize: state.fontSize,
     lineGap: state.lineGap,
     focusYPct: state.focusYPct,
