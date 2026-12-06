@@ -2,6 +2,11 @@
 *
 !.gitignore
 # ---AUTO-Generated---
+# .gitignores/assets.gitignore
+# Published visual assets (assets/)
+!assets/
+!assets/demo.gif
+!assets/preview.png
 # .gitignores/docs.gitignore
 # Published documentation (docs/)
 !docs/

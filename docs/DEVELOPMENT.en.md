@@ -2,75 +2,174 @@
 
 [日本語](./DEVELOPMENT.md) | English
 
-This reference covers file structure, local preview, internationalization (i18n) extension, automated tests, and runtime dependency assumptions for `lyric-card-maker`.
+`lyric-card-maker` is a static web application built with plain ES Modules and no build step. This guide covers local execution, automated tests, module architecture, lifecycle state transitions, video export fallbacks, i18n extension, and runtime external dependencies.
 
-## Structure & Hosting Model
+- **Repository**: https://github.com/DovahkiinYuzuko/lyric-card-maker
+- **Live Page (GitHub Pages)**: https://dovahkiinyuzuko.github.io/lyric-card-maker/
 
-The project uses native ES Modules with no build step, so the static files at the repository root can be served directly on GitHub Pages.
+## Table of Contents
 
-| Path | Responsibility |
-| :--- | :--- |
-| `index.html` | Application markup (UI text bound via `data-i18n*`, loads `src/main.js` as an ES Module) |
-| `style.css` | Application stylesheet |
-| `src/main.js` | Entry point, module wiring, playback loop, and media load error handling |
-| `src/i18n.js` | Locale candidate resolution, dynamic dictionary loading, English fallback, and DOM application |
-| `src/logger.js` | Structured logger emitting `ENTER`/`SUCCESS`/`FAILURE` and error context |
-| `src/state-machine.js` | Playback and export lifecycle FSM (`IDLE` / `PLAYING` / `EXPORTING_OFFLINE` / `EXPORTING_REALTIME` / `CANCELLING`) |
-| `src/media-source.js` | Common playback source interface (silent clock and `<audio>` wrapper with safe `ObjectURL` lifecycle) |
-| `src/lrc-parser.js` | LRC UTF-8 / Shift_JIS auto-decoding, two-pass parsing (same-timestamp merge and empty-line breaks), and display/SRT timestamp formatters |
-| `src/layout-engine.js` | Style/font/resolution constants, BudouX/`Intl.Segmenter` wrapping with bounded phrase and layout caches, shared Canvas/EXO placement, break-aware cue timing, and immutable export snapshots |
-| `src/canvas-renderer.js` | Canvas 2D backdrop, offscreen-cached edge-fade band, and 2-state sprite-cached scrolling lyric card rendering with instrumental break fade-out |
-| `src/video-exporter.js` | CFR 30fps static-skip frame planner, multi-worker parallel GOP encoding + VP9 `show_existing_frame` muxing orchestration, single-worker / main-thread WebCodecs / `MediaRecorder` fallback chain, and per-stage profiling logs |
-| `src/export-worker.js` | Dedicated module Web Worker using `OffscreenCanvas` and WebCodecs / MediaBunny (`EncodedVideoPacketSource`) for parallel GOP segment encoding as well as single-worker 1-byte VP9 `show_existing_frame` static injection with GPU alpha extraction (falls back to `CanvasSource`) |
-| `src/subtitle-exporter.js` | Wrapped SRT, AviUtl EXO binary (surrogate-pair safe), and background band PNG generation plus download helper |
-| `src/ui-controller.js` | DOM references, view sync, standard/error notices, export UI lock, and modal/TOC controls |
-| `locales/en.json` | Single Source of Truth (SSoT) and fallback translation dictionary |
-| `locales/<lang>.json` | Language-specific translation dictionaries (e.g., `locales/ja.json`) |
+- [Delivery Assumptions and Local Verification](#delivery-assumptions-and-local-verification)
+- [Running Automated Tests](#running-automated-tests)
+- [Architecture and Module Layout](#architecture-and-module-layout)
+- [Lifecycle State Machine (FSM)](#lifecycle-state-machine-fsm)
+- [Video Export Fallback Pipeline](#video-export-fallback-pipeline)
+- [Internationalization (i18n) and Adding Languages](#internationalization-i18n-and-adding-languages)
+- [External CDN Dependencies and Offline Behavior](#external-cdn-dependencies-and-offline-behavior)
+- [Detailed Reference](#detailed-reference)
 
-## Running Locally
+## Delivery Assumptions and Local Verification
 
-Because the app uses ES Modules and `fetch` to load `locales/*.json`, serve the directory over any static HTTP server (such as a Node.js static server or VS Code Live Server) rather than opening `index.html` via `file://`.
+With no bundler or build step, static files at the repository root can be served directly on GitHub Pages.
+
+The application does not run when opened directly via the `file://` protocol. It relies on ES Modules (`<script type="module">`), Module Web Workers, and `fetch()` calls for `locales/*.json`, which are blocked by browser CORS and module security rules under `file://`. Serve the repository root through any static HTTP server for local verification:
 
 ```bash
 npx serve .
 ```
 
-Then open the local URL in your browser:
+After starting the server, open the served URL in a browser:
 
-- Auto-detect browser language: `http://localhost:<PORT>/`
-- Force a specific locale: `http://localhost:<PORT>/?lang=ja`, `http://localhost:<PORT>/?lang=en`, etc.
+- Automatic browser language detection: `http://localhost:<PORT>/`
+- Explicit locale verification: `http://localhost:<PORT>/?lang=ja`, `http://localhost:<PORT>/?lang=en`, etc.
 
-## Internationalization (i18n) & Adding Locales
+## Running Automated Tests
 
-- Define all UI copy and notice strings in `locales/*.json` instead of hardcoding them in `index.html` or JS files.
-- `locales/en.json` is the SSoT for key structure and fallback values.
-- `src/i18n.js` does not hardcode a fixed list of supported locales. It builds a prioritized list of BCP-47 candidates from `?lang=<tag>` and `navigator.languages`, loads the first available `locales/<tag>.json`, and falls back to `locales/en.json` if none match.
-- **Adding a new language**: Copy `locales/en.json` to `locales/<locale>.json` (lowercase BCP-47 tag, e.g., `locales/ko.json` or `locales/zh-cn.json`) and translate its values—no JS code changes are required.
-
-## Automated Tests
-
-Run pure-logic and locale-parity tests with the built-in Node.js test runner:
+Pure logic and dictionary consistency under `locales/` are verified using Node.js's built-in test runner (`node:test` and `node:assert/strict`) with zero external test dependencies:
 
 ```bash
 node --test tests
 ```
 
-The test suite verifies:
+On success, each test case reports pass followed by `fail 0` and exit code `0`. Because the repository root intentionally omits `package.json`, Node.js emits a `[MODULE_TYPELESS_PACKAGE_JSON]` warning when importing `src/*.js`; this is expected and does not affect test execution.
 
-- `tests/i18n.test.mjs`: BCP-47 tag normalization, dynamic loading for arbitrary future locales with `en.json` fallback, and full key/`{placeholder}` parity across all `locales/*.json` files
-- `tests/state-machine.test.mjs`: allowed/disallowed lifecycle FSM transitions, cancel recovery to `IDLE`, and `resetToIdle`
-- `tests/logger.test.mjs`: structured `ENTER`/`SUCCESS`/`FAILURE`/`WARN` formatting and error normalization
-- `tests/media-source.test.mjs`: silent clock playback/seek/end behavior and deep-copy isolation of `createRenderSnapshot`
-- `tests/lrc-parser.test.mjs`: position-independent `[offset]` application, same-timestamp `\n` merging, empty timestamp instrumental breaks, and UTF-8 / Shift_JIS (CP932) fallback decoding
-- `tests/layout-engine.test.mjs`: Canvas / AviUtl EXO coordinate parity across all 4 placement modes in `computeTextPlacement`, instrumental break fade-out and anchor retention in `getCueTiming`, phrase wrapping in `wrapTextLines`, layout block caching in `buildLayoutBlocks`, and bounded `phraseCache` eviction
-- `tests/subtitle-exporter.test.mjs`: wrapped line breaks and break end times in SRT / EXO, EXO coordinate parity, and surrogate-pair boundary safety in `encodeAviUtlTextHex`
-- `tests/canvas-renderer.test.mjs`: `-1` active cue return, highlight fade-out, scroll anchor retention during instrumental breaks, cached 2×2 `CanvasPattern` rendering in checker mode, and offscreen fade-band / 2-state lyric sprite caching
-- `tests/video-exporter.test.mjs`: CFR 30fps static-skip frame planning (including post-end fade-out), encoder option resolution (`latencyMode: 'realtime'` and opaque `no-preference`), worker-first execution with main-thread fallback, profiling metrics logging, and cancellation recovery to `IDLE`
-- `tests/ui-controller.test.mjs`: help modal focus trap (`Tab` / `Shift+Tab` wrapping for single and multiple controls), background `.page-shell` `inert` toggling, focus return to the invoking trigger, and closed/repeated-open guards
+## Architecture and Module Layout
 
-## External Dependencies & Browser APIs
+Frontend assets are organized into four responsibility groups.
 
-The following libraries are dynamically imported at runtime from jsDelivr. See [NOTICE.md](./NOTICE.md) for versions, licenses, and copyright notices.
+### 1. Entry, State Management, and UI
+| Path | Responsibility |
+| :--- | :--- |
+| `index.html` | Application markup; UI text is bound via `data-i18n*` attributes and loads `src/main.js` |
+| `style.css` | Global stylesheet (CSS Custom Properties, Container Queries, `:focus-visible`, coarse-pointer and `prefers-reduced-motion` support) |
+| `src/main.js` | Entry point; state management, event wiring, `requestAnimationFrame` playback loop, media/font loading error handling |
+| `src/state-machine.js` | Playback and export lifecycle FSM (transition validation and subscriber notification) |
+| `src/media-source.js` | Common playback clock interface (silent timer and `<audio>` wrapper with `ObjectURL` lifecycle management) |
+| `src/ui-controller.js` | DOM reference collection, UI synchronization, export locking, notice toast, modals (`inert` and focus trapping), and TOC observer |
 
-- **budoux (`0.10.5`)**: Phrase-boundary segmentation for Japanese lyrics. Falls back to built-in `Intl.Segmenter` if unavailable.
-- **mediabunny (`1.66.5`)**: Offline CFR 30fps WebM encoding using `OffscreenCanvas`, Web Worker (`src/export-worker.js`), and WebCodecs (`VideoEncoder`). Falls back to main-thread WebCodecs when Worker/`OffscreenCanvas` is unavailable, and to real-time `MediaRecorder` capture when WebCodecs is unavailable. Export completion logs the active engine, rendered/reused frame counts, and per-stage timings to the console.
+### 2. Parsing, Layout, and Rendering
+| Path | Responsibility |
+| :--- | :--- |
+| `src/lrc-parser.js` | UTF-8 / Shift_JIS auto-decoding for LRC bytes, two-pass parser (`[offset:]`, `[ti:]`, same-timestamp merging, empty-line breaks), time formatting |
+| `src/layout-engine.js` | Style, OS preset font, and resolution constants; BudouX / `Intl.Segmenter` phrase wrapping; shared Canvas/EXO coordinates and font byte resolution; frozen render snapshot creation |
+| `src/font-loader.js` | Local font file loading via `FontFace` API, PC font enumeration, deduplication, and search filtering via Local Font Access API (`window.queryLocalFonts()`) |
+| `src/canvas-renderer.js` | Preview backgrounds (gradient, checker pattern, user image), edge-faded dark band, and 2-state sprite-cached vertical scrolling lyric rendering |
+
+### 3. Export Pipeline
+| Path | Responsibility |
+| :--- | :--- |
+| `src/video-exporter.js` | CFR 30fps static-skip frame planning, parallel GOP Worker orchestration, staged fallbacks, and per-stage profiling logs |
+| `src/export-worker.js` | Dedicated Module Worker using `OffscreenCanvas` + WebCodecs / MediaBunny for `self.fonts` custom font registration and off-main-thread WebM encoding |
+| `src/subtitle-exporter.js` | Phrase-wrapped SRT generation, AviUtl EXO binary assembly (CP932, UTF-16LE hex, surrogate-pair boundary protection), band-only PNG export, download trigger |
+
+### 4. Internationalization and Logging
+| Path | Responsibility |
+| :--- | :--- |
+| `src/i18n.js` | BCP-47 locale candidate resolution, dynamic dictionary loading, `en.json` fallback, and DOM application |
+| `src/logger.js` | Structured logger emitting `[lcm][<scope>]` entries (`ENTER`, `SUCCESS`, `FAILURE`, `INFO`, `WARN`) with normalized error details |
+| `locales/en.json` | Single Source of Truth (SSoT) and fallback translation dictionary |
+| `locales/<lang>.json` | Language-specific translation dictionaries (e.g., `locales/ja.json`) |
+
+## Lifecycle State Machine (FSM)
+
+To prevent playback/export conflicts and duplicate export launches, `src/state-machine.js` enforces an explicit transition table. While in any export state (`EXPORTING_*` or `CANCELLING`), `fsm.isLocked()` returns `true` and locks UI inputs.
+
+```mermaid
+stateDiagram-v2
+    [*] --> IDLE
+    IDLE --> PLAYING
+    IDLE --> EXPORTING_OFFLINE
+    IDLE --> EXPORTING_REALTIME
+    PLAYING --> IDLE
+    PLAYING --> EXPORTING_OFFLINE
+    PLAYING --> EXPORTING_REALTIME
+    EXPORTING_OFFLINE --> CANCELLING
+    EXPORTING_OFFLINE --> EXPORTING_REALTIME
+    EXPORTING_OFFLINE --> IDLE
+    EXPORTING_REALTIME --> CANCELLING
+    EXPORTING_REALTIME --> IDLE
+    CANCELLING --> IDLE
+```
+
+## Video Export Fallback Pipeline
+
+`src/video-exporter.js` attempts four engines in priority order based on browser capabilities and frame structure, automatically falling back on unsupported features or runtime failures.
+
+| Priority | Engine | Conditions | Behavior |
+| :--- | :--- | :--- | :--- |
+| 1 | Parallel GOP Worker (`webcodecs-parallel-gop-xN`) | `VideoEncoder`, `OffscreenCanvas`, `Worker`, and `VideoFrame` available; dynamic frames `>= 24` and segments `>= 2` | Encodes dynamic frames across 2–4 Workers in parallel, injects 1-byte VP9 `show_existing_frame` (SEF) packets for static holds, and muxes WebM on the main thread |
+| 2 | Single Worker (`webcodecs-worker-sef` -> `webcodecs-worker`) | `VideoEncoder`, `OffscreenCanvas`, and `Worker` available (when parallel does not apply or fails) | Attempts direct static-frame injection (`webcodecs-worker-sef`) inside a single Worker and falls back to `CanvasSource` in the same Worker |
+| 3 | Main-thread WebCodecs (`webcodecs-main`) | `VideoEncoder` available (when Worker path is unavailable or fails) | Performs 30fps offline encoding on the main thread via `CanvasSource` |
+| 4 | MediaRecorder (`mediarecorder-realtime`) | Offline paths unavailable or failed | Records `canvas.captureStream(30)` in real time via `MediaRecorder` (if unsupported, reports an error and returns to `IDLE`) |
+
+Note: On both Priority 2 (`CanvasSource`) and Priority 3 (`webcodecs-main`), `startOfflineOutputWithFallback` retries encoder startup by progressively stripping options (`hardwareAcceleration`, which is only set for opaque `black` exports, followed by `latencyMode`).
+
+## Internationalization (i18n) and Adding Languages
+
+- **External Dictionaries and SSoT**: UI strings and notices are never hardcoded in `index.html` or JS; all text lives in `locales/*.json` with `locales/en.json` as the Single Source of Truth (SSoT) for key structure and fallback.
+- **Dynamic Locale Resolution**: `src/i18n.js` does not hardcode a supported language list. It builds a BCP-47 candidate list from the `?lang=<tag>` URL query and browser preferred languages.
+- **Validation and Fallback**: Each tag is validated against `/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/` before fetching `locales/<tag>.json`, falling back to `locales/en.json` for missing keys or files. For example, `?lang=ja_JP` probes `['ja-jp', 'ja', 'en']` and loads `locales/ja.json`, whereas an invalid tag like `?lang=../secret` is ignored and falls back to browser languages and `en`.
+
+### Adding a New Language
+1. Copy `locales/en.json` to `locales/<locale-tag>.json` (lowercase BCP-47 format, such as `locales/ko.json` or `locales/zh-cn.json`) and translate the values. No JS changes are required.
+2. Run `node --test tests` to verify via `tests/i18n.test.mjs` that all keys and `{placeholder}` tokens match `locales/en.json`.
+3. Start a static HTTP server and verify rendering at `http://localhost:<PORT>/?lang=<locale-tag>`.
+
+## External CDN Dependencies and Offline Behavior
+
+The following libraries are dynamically imported from jsDelivr at runtime. See [NOTICE.md](../NOTICE.md) for exact versions, licenses, and copyright notices.
+
+- **budoux (`0.10.5`)**
+  - **Purpose**: Japanese phrase segmentation for natural line wrapping.
+  - **Design Reason**: Loaded dynamically at runtime so the Japanese segmentation model does not bloat the static repository payload.
+  - **Offline / Failure Behavior**: Logs a warning and falls back automatically to `Intl.Segmenter('ja', { granularity: 'word' })` (or single-character splitting if `Intl.Segmenter` is unavailable).
+- **mediabunny (`1.66.5`)**
+  - **Purpose**: CFR 30fps offline WebM container muxing with WebCodecs.
+  - **Design Reason**: Native browser APIs alone do not provide straightforward WebM muxing (especially alpha BlockAdditions).
+  - **Offline / Failure Behavior**: Automatically falls back to real-time `MediaRecorder` capture.
+
+## Detailed Reference
+
+<details>
+<summary>Automated Test Coverage Summary</summary>
+
+| Test File | Verified Scope |
+| :--- | :--- |
+| `tests/i18n.test.mjs` | BCP-47 tag normalization, path-traversal rejection, dynamic locale loading, `en.json` fallback, and key/`{placeholder}` parity across all locale JSON files |
+| `tests/state-machine.test.mjs` | Permitted FSM transitions, rejection of invalid transitions, cancellation recovery, and `resetToIdle` |
+| `tests/logger.test.mjs` | Structured log formatting and error detail extraction |
+| `tests/media-source.test.mjs` | Silent clock progression, seeking, end detection, and `createRenderSnapshot` deep-copy isolation |
+| `tests/lrc-parser.test.mjs` | End-of-file `[offset:]` application, same-timestamp merging, empty-line instrumental breaks, and UTF-8 / Shift_JIS auto-decoding |
+| `tests/layout-engine.test.mjs` | Canvas/EXO coordinate alignment across 4 placement combinations, preset/custom font resolution and EXO fallback, snapshot buffer isolation, break highlight decay, phrase wrapping, and cache bounds |
+| `tests/font-loader.test.mjs` | Safe internal family naming, extension stripping, PC font deduplication with Regular priority, search filtering, `FontFace` registration/disposal, and unsupported `queryLocalFonts` errors |
+| `tests/subtitle-exporter.test.mjs` | Wrapped text and break timing in SRT/EXO, EXO coordinate alignment, ASCII local font output and preset fallback, and surrogate-pair boundary safety |
+| `tests/canvas-renderer.test.mjs` | Active index `-1` and highlight decay during breaks, checker pattern caching, and OffscreenCanvas caching for fade bands and 2-state lyric sprites |
+| `tests/video-exporter.test.mjs` | CFR 30fps static-skip planning, encoder option resolution, Worker-first execution and main-thread fallback, hardware acceleration retry, profiling logs, and cancel recovery to `IDLE` |
+| `tests/ui-controller.test.mjs` | Focus trapping, `.page-shell` `inert` toggling, focus restoration, and duplicate-open protection for both Help and PC Font modals |
+
+</details>
+
+<details>
+<summary>Internal Constants and Encoding Notes</summary>
+
+| Item | Value | Scope & Notes |
+| :--- | :--- | :--- |
+| `PHRASE_CACHE_LIMIT` | `2000` | `src/layout-engine.js` (evicts least-recently-used entry on overflow) |
+| `LAYOUT_CACHE_LIMIT` | `64` | `src/layout-engine.js` (LRU eviction) |
+| `FADE_BAND_CACHE_LIMIT` | `16` | `src/canvas-renderer.js` (LRU eviction) |
+| `BLOCK_SPRITE_CACHE_LIMIT` | `120` | `src/canvas-renderer.js` (LRU eviction) |
+| Parallel GOP / Single Worker SEF Bitrate Baseline | RGB `2,800,000 bps` / Alpha `1,200,000 bps` | Scaled by pixel ratio relative to `1920 × 1080` (floor `400,000 bps`) |
+| `MediaRecorder` Bitrate | `6,000,000 bps` | Applied only when a supported MIME type is detected (browser default otherwise) |
+| AviUtl EXO Fixed Specs | `rate=30`, `scale=1`, `layer=1`, fade `0.18s` | Text payload is zero-padded to 4096 UTF-16LE hex chars (1024 code units) |
+
+</details>
