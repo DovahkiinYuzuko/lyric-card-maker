@@ -68,8 +68,9 @@ Frontend assets are organized into four responsibility groups.
 ### 3. Export Pipeline
 | Path | Responsibility |
 | :--- | :--- |
-| `src/video-exporter.js` | CFR 30fps static-skip frame planning, parallel GOP Worker orchestration, staged fallbacks, and per-stage profiling logs |
-| `src/export-worker.js` | Dedicated Module Worker using `OffscreenCanvas` + WebCodecs / MediaBunny for `self.fonts` custom font registration and off-main-thread WebM encoding |
+| `src/mov-muxer.js` | Zero-dependency QuickTime File Format PNG-in-MOV muxer (`'png '`, `depth=32`, CFR 30fps zero-copy `stco`/`co64`), zero-copy Blob part builder, and binary inspector |
+| `src/video-exporter.js` | Three-format export orchestration (transparent MOV via parallel PNG Workers, black-background MP4 with automatic WebM fallback, transparent lightweight WebM via parallel GOP Workers), CFR 30fps static-skip planning, and profiling logs |
+| `src/export-worker.js` | Dedicated Module Worker using `OffscreenCanvas` + WebCodecs / MediaBunny for `self.fonts` custom font registration and off-main-thread parallel PNG segment / WebM / MP4 encoding |
 | `src/subtitle-exporter.js` | Phrase-wrapped SRT generation, AviUtl EXO binary assembly (CP932, UTF-16LE hex, surrogate-pair boundary protection), band-only PNG export, download trigger |
 
 ### 4. Internationalization and Logging
@@ -154,7 +155,8 @@ The following libraries are dynamically imported from jsDelivr at runtime. See [
 | `tests/font-loader.test.mjs` | Safe internal family naming, extension stripping, PC font deduplication with Regular priority, search filtering, `FontFace` registration/disposal, and unsupported `queryLocalFonts` errors |
 | `tests/subtitle-exporter.test.mjs` | Wrapped text and break timing in SRT/EXO, EXO coordinate alignment, ASCII local font output and preset fallback, and surrogate-pair boundary safety |
 | `tests/canvas-renderer.test.mjs` | Active index `-1` and highlight decay during breaks, checker pattern caching, and OffscreenCanvas caching for fade bands and 2-state lyric sprites |
-| `tests/video-exporter.test.mjs` | CFR 30fps static-skip planning, encoder option resolution, Worker-first execution and main-thread fallback, hardware acceleration retry, profiling logs, and cancel recovery to `IDLE` |
+| `tests/mov-muxer.test.mjs` | QuickTime `'png '` (`depth=32`) container assembly, CFR 30fps zero-copy `stco` reuse, `co64` 64-bit offsets, zero-copy Blob parts parity, and invalid PNG rejection |
+| `tests/video-exporter.test.mjs` | CFR 30fps static-skip planning, transparent MOV export (main-thread and parallel PNG Workers), black MP4 and automatic WebM fallback, Worker-first execution, hardware acceleration retry, and cancel recovery to `IDLE` |
 | `tests/ui-controller.test.mjs` | Focus trapping, `.page-shell` `inert` toggling, focus restoration, and duplicate-open protection for both Help and PC Font modals |
 
 </details>

@@ -233,7 +233,7 @@ function finishExportUi() {
   el.recordStatus.hidden = true;
 }
 
-async function handleExportVideo(bgType) {
+async function handleExportVideo({ bgType, format = 'webm' }) {
   if (fsm.isLocked()) {
     ui.showNotice(t('notice.alreadyExporting'));
     return;
@@ -253,6 +253,7 @@ async function handleExportVideo(bgType) {
     await exportVideo({
       snapshot,
       bgType,
+      format,
       fsm,
       logger: createLogger('video-exporter'),
       onCancelReady: (cancelFn) => {
@@ -273,10 +274,10 @@ async function handleExportVideo(bgType) {
           });
         }
       },
-      onComplete: ({ blob, filename }) => {
+      onComplete: ({ blob, filename, fellBackToWebm }) => {
         finishExportUi();
         triggerDownload(blob, filename);
-        ui.showNotice(t('notice.videoSaved'));
+        ui.showNotice(t(fellBackToWebm ? 'notice.mp4FallbackSaved' : 'notice.videoSaved'));
       },
       onCanceled: () => {
         finishExportUi();
@@ -294,7 +295,7 @@ async function handleExportVideo(bgType) {
       }
     });
   } catch (err) {
-    log.failure('handleExportVideo', err, { bgType });
+    log.failure('handleExportVideo', err, { bgType, format });
     state.cancelExportFn = null;
     fsm.resetToIdle('export threw unexpected error');
     finishExportUi();
@@ -530,7 +531,8 @@ function syncEffectiveResolution() {
     height: state.height,
     baseWidth: state.baseWidth,
     baseHeight: state.baseHeight,
-    bandWidthPct: state.bandWidthPct
+    bandWidthPct: state.bandWidthPct,
+    bandFadePct: state.bandFadePct
   });
   state.width = dims.width;
   state.height = dims.height;
@@ -809,7 +811,7 @@ function bindEvents() {
   }
 
   el.rangeBandWidth.addEventListener('input', (e) => {
-    state.bandWidthPct = parseInt(e.target.value, 10) || 44;
+    state.bandWidthPct = parseInt(e.target.value, 10) || DEFAULT_STYLE.bandWidthPct;
     el.valBandWidth.textContent = `${state.bandWidthPct}%`;
     if (state.resolutionKey === 'band-only') {
       syncEffectiveResolution();
@@ -817,6 +819,19 @@ function bindEvents() {
     }
     renderPreview();
   });
+
+  if (el.rangeBandFade && el.valBandFade) {
+    el.rangeBandFade.addEventListener('input', (e) => {
+      const pct = Math.max(0, Math.min(40, parseInt(e.target.value, 10) || 0));
+      state.bandFadePct = pct;
+      el.valBandFade.textContent = `${pct}%`;
+      if (state.resolutionKey === 'band-only') {
+        syncEffectiveResolution();
+        ui.syncSpecAndToggles(state);
+      }
+      renderPreview();
+    });
+  }
 
   el.rangeFontSize.addEventListener('input', (e) => {
     state.fontSize = parseInt(e.target.value, 10) || 40;
@@ -899,8 +914,13 @@ function bindEvents() {
     ui.showNotice(t('notice.sampleLoaded'));
   });
 
-  el.btnExportWebmAlpha.addEventListener('click', () => handleExportVideo('transparent'));
-  el.btnExportWebmBlack.addEventListener('click', () => handleExportVideo('black'));
+  if (el.btnExportMovAlpha) {
+    el.btnExportMovAlpha.addEventListener('click', () => handleExportVideo({ bgType: 'transparent', format: 'mov' }));
+  }
+  el.btnExportWebmAlpha.addEventListener('click', () => handleExportVideo({ bgType: 'transparent', format: 'webm' }));
+  if (el.btnExportMp4Black) {
+    el.btnExportMp4Black.addEventListener('click', () => handleExportVideo({ bgType: 'black', format: 'mp4' }));
+  }
   el.btnCancelRecord.addEventListener('click', () => {
     if (state.cancelExportFn) state.cancelExportFn();
   });

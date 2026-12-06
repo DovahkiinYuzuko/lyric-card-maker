@@ -39,6 +39,7 @@
 !src/canvas-renderer.js
 !src/video-exporter.js
 !src/export-worker.js
+!src/mov-muxer.js
 !src/subtitle-exporter.js
 !src/media-source.js
 !src/ui-controller.js
@@ -56,3 +57,4 @@
 !tests/canvas-renderer.test.mjs
 !tests/ui-controller.test.mjs
 !tests/video-exporter.test.mjs
+!tests/mov-muxer.test.mjs

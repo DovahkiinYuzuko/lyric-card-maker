@@ -322,3 +322,42 @@ test('issue-10: updateCueHighlight scrolls only cueList.scrollTop and never invo
   ui.updateCueHighlight(4, false);
   assert.equal(cueList.scrollTop, 20);
 });
+
+test('issue-11: setExportLock locks and unlocks all 3 video export buttons together', () => {
+  const doc = createFakeDocument();
+  const btnExportMovAlpha = createFakeElement(doc, 'btnExportMovAlpha');
+  const btnExportWebmAlpha = createFakeElement(doc, 'btnExportWebmAlpha');
+  const btnExportMp4Black = createFakeElement(doc, 'btnExportMp4Black');
+  const menuRes = createFakeElement(doc, 'menuRes', { tagName: 'UL', hidden: true });
+  const triggerRes = createFakeElement(doc, 'triggerRes');
+  const menuFont = createFakeElement(doc, 'menuFont', { tagName: 'UL', hidden: true });
+  const triggerFont = createFakeElement(doc, 'triggerFont');
+  const mobileSheetBackdrop = createFakeElement(doc, 'mobileSheetBackdrop', { tagName: 'DIV', hidden: true });
+  const cueList = { querySelectorAll: () => [] };
+
+  const ui = createUiController({
+    el: {
+      btnExportMovAlpha,
+      btnExportWebmAlpha,
+      btnExportMp4Black,
+      menuRes,
+      triggerRes,
+      menuFont,
+      triggerFont,
+      mobileSheetBackdrop,
+      cueList
+    },
+    getT: () => (k) => k,
+    doc
+  });
+
+  ui.setExportLock(true);
+  assert.equal(btnExportMovAlpha.disabled, true);
+  assert.equal(btnExportWebmAlpha.disabled, true);
+  assert.equal(btnExportMp4Black.disabled, true);
+
+  ui.setExportLock(false);
+  assert.equal(btnExportMovAlpha.disabled, false);
+  assert.equal(btnExportWebmAlpha.disabled, false);
+  assert.equal(btnExportMp4Black.disabled, false);
+});

@@ -1,4 +1,4 @@
-import { getFontOption, buildLayoutBlocks, computeTextPlacement, getCueTiming } from './layout-engine.js';
+import { getFontOption, buildLayoutBlocks, computeBandGeometry, computeTextPlacement, getCueTiming } from './layout-engine.js';
 
 const checkerPatternCache = new WeakMap();
 const fadeBandCache = new Map();
@@ -76,60 +76,158 @@ function getCheckerPattern(targetCtx, cell) {
   return pattern;
 }
 
+const BAYER_4X4 = Object.freeze([
+  0, 8, 2, 10,
+  12, 4, 14, 6,
+  3, 11, 1, 9,
+  15, 7, 13, 5
+]);
+const FADE_GRADIENT_STEPS = 16;
+
+export function computeFadeBandAlphaAt(normPos, maxAlpha, fadePct = 55) {
+  const safeMax = Math.max(0, Math.min(1, Number.isFinite(maxAlpha) ? maxAlpha : 0));
+  if (safeMax <= 0) return 0;
+  const pos = Math.max(0, Math.min(1, Number.isFinite(normPos) ? normPos : 0));
+  const fadeFrac = Math.max(0, Math.min(1, (Number.isFinite(fadePct) ? fadePct : 55) / 100));
+  if (fadeFrac <= 0) {
+    return pos < 1 ? safeMax : 0;
+  }
+  const solidEnd = 1 - fadeFrac;
+  if (pos <= solidEnd) {
+    return safeMax;
+  }
+  const t = Math.max(0, Math.min(1, (pos - solidEnd) / fadeFrac));
+  // Ken Perlin smootherstep: zero 1st and 2nd derivatives at both t=0 and t=1 to avoid Mach bands
+  const s = t * t * t * (t * (t * 6 - 15) + 10);
+  return safeMax * (1 - s);
+}
+
+function applySmootherstepStops(grad, maxAlpha, fadePct) {
+  const fadeFrac = Math.max(0, Math.min(1, (Number.isFinite(fadePct) ? fadePct : 55) / 100));
+  if (fadeFrac <= 0) {
+    grad.addColorStop(0, `rgba(0, 0, 0, ${maxAlpha})`);
+    grad.addColorStop(1, `rgba(0, 0, 0, ${maxAlpha})`);
+    return;
+  }
+  const solidEnd = 1 - fadeFrac;
+  grad.addColorStop(0, `rgba(0, 0, 0, ${maxAlpha})`);
+  if (solidEnd > 0.001) {
+    grad.addColorStop(Number(solidEnd.toFixed(4)), `rgba(0, 0, 0, ${maxAlpha})`);
+  }
+  for (let i = 1; i <= FADE_GRADIENT_STEPS; i++) {
+    const frac = i / FADE_GRADIENT_STEPS;
+    const stopPos = Math.min(1, solidEnd + fadeFrac * frac);
+    const a = i === FADE_GRADIENT_STEPS ? 0 : computeFadeBandAlphaAt(stopPos, maxAlpha, fadePct);
+    const aStr = a === 0 ? '0' : Number(a.toFixed(4)).toString();
+    grad.addColorStop(Number(stopPos.toFixed(4)), `rgba(0, 0, 0, ${aStr})`);
+  }
+}
+
 export function drawFadeBand(targetCtx, w, h, style) {
   const isBandOnly = Boolean(style.bandOnly || style.resolutionKey === 'band-only');
-  const bandW = isBandOnly ? w : Math.round(w * (style.bandWidthPct / 100));
+  const { totalBandW: bandW, effectiveFadePct: fadePct } = computeBandGeometry({
+    width: w,
+    baseWidth: style.baseWidth,
+    bandWidthPct: style.bandWidthPct,
+    bandFadePct: style.bandFadePct,
+    bandOnly: isBandOnly
+  });
   const alpha = style.bgOpacity;
   if (alpha <= 0 || bandW <= 0) return;
 
-  if (!isBandOnly && style.bandWidthPct >= 100) {
+  const drawX = style.position === 'left' ? 0 : (w - bandW);
+  if (fadePct <= 0) {
     targetCtx.fillStyle = `rgba(0, 0, 0, ${alpha})`;
-    targetCtx.fillRect(0, 0, w, h);
+    targetCtx.fillRect(drawX, 0, bandW, h);
     return;
   }
 
-  const drawX = style.position === 'left' ? 0 : (w - bandW);
-  if (typeof targetCtx.drawImage === 'function') {
-    const cacheKey = `${bandW}|${alpha}|${style.position}`;
+  const canUsePatternDither = typeof targetCtx.createPattern === 'function';
+  if (typeof targetCtx.drawImage === 'function' || canUsePatternDither) {
+    const cacheKey = `${bandW}|${alpha}|${Number(fadePct.toFixed(4))}|${style.position}|${canUsePatternDither ? 'd4' : 'g1'}`;
     let cached = fadeBandCache.get(cacheKey);
-    if (cached) {
+    if (!cached) {
+      const tileH = canUsePatternDither ? 4 : 1;
+      const scratch = createScratchCanvas(bandW, tileH);
+      const sctx = scratch ? scratch.getContext('2d') : null;
+      if (scratch && sctx) {
+        if (canUsePatternDither && typeof sctx.createImageData === 'function' && typeof sctx.putImageData === 'function') {
+          const imgData = sctx.createImageData(bandW, 4);
+          const data = imgData.data;
+          const isLeft = style.position === 'left';
+          const denom = Math.max(1, bandW - 1);
+          for (let x = 0; x < bandW; x++) {
+            const normPos = isLeft ? (x / denom) : ((bandW - 1 - x) / denom);
+            const exactAlpha255 = computeFadeBandAlphaAt(normPos, alpha, fadePct) * 255;
+            for (let y = 0; y < 4; y++) {
+              let aByte;
+              if (exactAlpha255 <= 0) {
+                aByte = 0;
+              } else if (exactAlpha255 >= 255) {
+                aByte = 255;
+              } else {
+                const bayer = (BAYER_4X4[(y << 2) | (x & 3)] + 0.5) / 16 - 0.5;
+                aByte = Math.max(0, Math.min(255, Math.round(exactAlpha255 + bayer)));
+              }
+              const idx = (y * bandW + x) * 4;
+              data[idx] = 0;
+              data[idx + 1] = 0;
+              data[idx + 2] = 0;
+              data[idx + 3] = aByte;
+            }
+          }
+          sctx.putImageData(imgData, 0, 0);
+          cached = { canvas: scratch, mode: 'pattern' };
+        } else {
+          const grad = style.position === 'left'
+            ? sctx.createLinearGradient(0, 0, bandW, 0)
+            : sctx.createLinearGradient(bandW, 0, 0, 0);
+          applySmootherstepStops(grad, alpha, fadePct);
+          sctx.fillStyle = grad;
+          sctx.fillRect(0, 0, bandW, tileH);
+          cached = { canvas: scratch, mode: 'stretch' };
+        }
+        setBoundedMapEntry(fadeBandCache, cacheKey, cached, FADE_BAND_CACHE_LIMIT);
+      }
+    } else {
       fadeBandCache.delete(cacheKey);
       fadeBandCache.set(cacheKey, cached);
-      targetCtx.drawImage(cached, drawX, 0, bandW, h);
-      return;
     }
 
-    const scratch = createScratchCanvas(bandW, 1);
-    const sctx = scratch ? scratch.getContext('2d') : null;
-    if (scratch && sctx) {
-      const grad = style.position === 'left'
-        ? sctx.createLinearGradient(0, 0, bandW, 0)
-        : sctx.createLinearGradient(bandW, 0, 0, 0);
-      grad.addColorStop(0, `rgba(0, 0, 0, ${alpha})`);
-      grad.addColorStop(0.68, `rgba(0, 0, 0, ${(alpha * 0.82).toFixed(3)})`);
-      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      sctx.fillStyle = grad;
-      sctx.fillRect(0, 0, bandW, 1);
-      setBoundedMapEntry(fadeBandCache, cacheKey, scratch, FADE_BAND_CACHE_LIMIT);
-      targetCtx.drawImage(scratch, drawX, 0, bandW, h);
-      return;
+    if (cached) {
+      if (cached.mode === 'pattern' && canUsePatternDither) {
+        const pattern = targetCtx.createPattern(cached.canvas, 'repeat-y');
+        if (pattern) {
+          targetCtx.save();
+          if (drawX !== 0 && typeof targetCtx.translate === 'function') {
+            targetCtx.translate(drawX, 0);
+            targetCtx.fillStyle = pattern;
+            targetCtx.fillRect(0, 0, bandW, h);
+          } else {
+            targetCtx.fillStyle = pattern;
+            targetCtx.fillRect(drawX, 0, bandW, h);
+          }
+          targetCtx.restore();
+          return;
+        }
+      }
+      if (typeof targetCtx.drawImage === 'function') {
+        targetCtx.drawImage(cached.canvas, drawX, 0, bandW, h);
+        return;
+      }
     }
   }
 
   let grad;
   if (style.position === 'left') {
     grad = targetCtx.createLinearGradient(0, 0, bandW, 0);
-    grad.addColorStop(0, `rgba(0, 0, 0, ${alpha})`);
-    grad.addColorStop(0.68, `rgba(0, 0, 0, ${(alpha * 0.82).toFixed(3)})`);
-    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    applySmootherstepStops(grad, alpha, fadePct);
     targetCtx.fillStyle = grad;
     targetCtx.fillRect(0, 0, bandW, h);
   } else {
     const startX = w - bandW;
     grad = targetCtx.createLinearGradient(w, 0, startX, 0);
-    grad.addColorStop(0, `rgba(0, 0, 0, ${alpha})`);
-    grad.addColorStop(0.68, `rgba(0, 0, 0, ${(alpha * 0.82).toFixed(3)})`);
-    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    applySmootherstepStops(grad, alpha, fadePct);
     targetCtx.fillStyle = grad;
     targetCtx.fillRect(startX, 0, bandW, h);
   }
@@ -306,7 +404,9 @@ export function renderLyricCardToContext(targetCtx, w, h, t, bgType, renderConfi
   const placement = computeTextPlacement({
     width: w,
     height: h,
+    baseWidth: renderConfig.baseWidth,
     bandWidthPct: renderConfig.bandWidthPct,
+    bandFadePct: renderConfig.bandFadePct,
     bandOnly: Boolean(renderConfig.bandOnly || renderConfig.resolutionKey === 'band-only'),
     position: renderConfig.position,
     textAlign: renderConfig.textAlign,
