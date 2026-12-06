@@ -3,12 +3,16 @@ import assert from 'node:assert/strict';
 
 import {
   DEFAULT_STYLE,
+  FONT_OPTIONS,
   PHRASE_CACHE_LIMIT,
   buildLayoutBlocks,
   clearLayoutCaches,
   computeTextPlacement,
+  createRenderSnapshot,
   getCueTiming,
+  getFontOption,
   getPhraseCacheSize,
+  resolveExoFontBytes,
   segmentPhrases,
   wrapTextLines
 } from '../src/layout-engine.js';
@@ -149,4 +153,72 @@ test('segmentPhrases enforces PHRASE_CACHE_LIMIT so cache size never grows unbou
     segmentPhrases(`歌詞テスト行_${i}`);
   }
   assert.ok(getPhraseCacheSize() <= PHRASE_CACHE_LIMIT);
+});
+
+test('FONT_OPTIONS provides all 8 standard presets with CSS stacks and CP932 bytes', () => {
+  const expectedKeys = [
+    'Yu Gothic',
+    'Yu Mincho',
+    'Meiryo',
+    'BIZ UDPGothic',
+    'BIZ UDPMincho',
+    'MS PGothic',
+    'MS PMincho',
+    'MS UI Gothic'
+  ];
+  assert.deepEqual(FONT_OPTIONS.map((f) => f.value), expectedKeys);
+  for (const opt of FONT_OPTIONS) {
+    assert.ok(typeof opt.css === 'string' && opt.css.length > 0);
+    assert.ok(Array.isArray(opt.cp932) && opt.cp932.length > 0);
+  }
+});
+
+test('getFontOption and resolveExoFontBytes handle preset, ASCII local font, and non-ASCII/file fallback', () => {
+  const customFile = {
+    source: 'file',
+    family: 'lcm-custom-font-1',
+    displayName: 'MyCoolFont',
+    buffer: new Uint8Array([1, 2, 3, 4]).buffer
+  };
+  const resolvedCustom = getFontOption('Yu Mincho', customFile);
+  assert.equal(resolvedCustom.isCustom, true);
+  assert.ok(resolvedCustom.css.startsWith('"lcm-custom-font-1"'));
+  assert.deepEqual(resolvedCustom.cp932, getFontOption('Yu Mincho').cp932);
+
+  // File font always falls back to preset in EXO
+  const exoFile = resolveExoFontBytes('Yu Mincho', customFile);
+  assert.equal(exoFile.usedFallback, true);
+  assert.deepEqual(exoFile.bytes, getFontOption('Yu Mincho').cp932);
+
+  // ASCII local font writes ASCII bytes directly
+  const asciiLocal = { source: 'local', family: 'lcm-custom-font-2', displayName: 'Noto Sans JP' };
+  const exoAscii = resolveExoFontBytes('Yu Gothic', asciiLocal);
+  assert.equal(exoAscii.usedFallback, false);
+  assert.equal(Buffer.from(exoAscii.bytes).toString('ascii'), 'Noto Sans JP');
+
+  // Non-ASCII local font falls back to preset safely
+  const jpLocal = { source: 'local', family: 'lcm-custom-font-3', displayName: '源ノ角ゴシック' };
+  const exoJp = resolveExoFontBytes('Meiryo', jpLocal);
+  assert.equal(exoJp.usedFallback, true);
+  assert.deepEqual(exoJp.bytes, getFontOption('Meiryo').cp932);
+});
+
+test('createRenderSnapshot clones customFont buffer independently from live state', () => {
+  const rawBytes = new Uint8Array([10, 20, 30, 40]);
+  const liveState = {
+    ...DEFAULT_STYLE,
+    cues: [{ id: 1, start: 0, end: 3, text: 'hello' }],
+    title: 'song',
+    totalDuration: 5,
+    customFont: {
+      source: 'file',
+      family: 'lcm-custom-font-9',
+      displayName: 'TestFont',
+      buffer: rawBytes.buffer
+    }
+  };
+  const snap = createRenderSnapshot(liveState);
+  rawBytes[0] = 99;
+  assert.equal(new Uint8Array(snap.customFont.buffer)[0], 10);
+  assert.equal(snap.customFont.family, 'lcm-custom-font-9');
 });

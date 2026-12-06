@@ -74,9 +74,18 @@
     },
     "fonts": {
       "Yu Gothic": "Yu Gothic",
+      "Yu Mincho": "Yu Mincho",
       "Meiryo": "Meiryo",
+      "BIZ UDPGothic": "BIZ UDPGothic",
+      "BIZ UDPMincho": "BIZ UDPMincho",
+      "MS PGothic": "MS PGothic",
+      "MS PMincho": "MS PMincho",
       "MS UI Gothic": "MS UI Gothic"
-    }
+    },
+    "fontFilePickHtml": "Font File",
+    "localFontPickHtml": "PC Fonts",
+    "customFontClearHtml": "Reset Font",
+    "customFontLabel": "Custom: {name}"
   },
   "detail": {
     "headingHtml": "Fine Tuning",
@@ -132,6 +141,14 @@
     "formatVideoHtml": "<strong>Save with Alpha / Black BG</strong>: Exports the scrolling lyric card as a video. Selecting \"640 × 1080 (Lyric Band Only)\" keeps export lighter.",
     "formatAssetsHtml": "<strong>YMM4 (.srt) / AviUtl (.exo) / Band Only (.png)</strong>: Export editable subtitles and background band separately for fine-tuning in video editors."
   },
+  "localFontModal": {
+    "titleHtml": "Choose a PC Font",
+    "closeHtml": "Close",
+    "searchPlaceholder": "Search font name...",
+    "searchAria": "Search installed PC fonts",
+    "count": "{shown} / {total} fonts",
+    "empty": "No matching fonts found"
+  },
   "sheet": {
     "defaultTitle": "Select",
     "closeHtml": "Close"
@@ -157,7 +174,14 @@
     "lrcLoadFailed": "Failed to load lyrics file",
     "exportFailed": "Video export failed",
     "bgPngFailed": "Failed to create background band image",
-    "bootFailed": "Failed to initialize application"
+    "bootFailed": "Failed to initialize application",
+    "customFontLoaded": "Font loaded: {name}",
+    "customFontLoadFailed": "Failed to load font",
+    "customFontCleared": "Returned to preset font",
+    "localFontsUnavailable": "PC font list is unavailable in this browser",
+    "localFontsPermissionDenied": "Permission to access PC fonts was denied",
+    "localFontsEmpty": "No PC fonts were found",
+    "exoSavedWithFallback": "AviUtl file saved (font fell back to {font})"
   },
   "sample": {
     "lrc": "[ti:Midnight Signal]\n[00:00.00](Intro)\n[00:02.20]By the window just before dawn\n[00:05.00]Pale light spills across the floor\n[00:08.10]Unspoken thoughts quietly sway in the dark\n[00:11.60]Holding pieces of passing seasons in my palm\n[00:15.20]Distant city lights blur into the night\n[00:18.80]I want to keep listening until morning comes"

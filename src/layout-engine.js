@@ -19,10 +19,40 @@ export const FONT_OPTIONS = Object.freeze([
     cp932: Object.freeze([159, 224, 131, 83, 131, 86, 131, 98, 131, 78])
   }),
   Object.freeze({
+    value: 'Yu Mincho',
+    labelKey: 'style.fonts.Yu Mincho',
+    css: '"Yu Mincho", "Hiragino Mincho ProN", "Noto Serif JP", serif',
+    cp932: Object.freeze([159, 224, 150, 190, 146, 169])
+  }),
+  Object.freeze({
     value: 'Meiryo',
     labelKey: 'style.fonts.Meiryo',
     css: '"Meiryo", "Hiragino Kaku Gothic ProN", sans-serif',
     cp932: Object.freeze([131, 129, 131, 67, 131, 138, 131, 73])
+  }),
+  Object.freeze({
+    value: 'BIZ UDPGothic',
+    labelKey: 'style.fonts.BIZ UDPGothic',
+    css: '"BIZ UDPGothic", "BIZ UDPゴシック", "Yu Gothic", sans-serif',
+    cp932: Object.freeze([66, 73, 90, 32, 85, 68, 80, 131, 83, 131, 86, 131, 98, 131, 78])
+  }),
+  Object.freeze({
+    value: 'BIZ UDPMincho',
+    labelKey: 'style.fonts.BIZ UDPMincho',
+    css: '"BIZ UDPMincho", "BIZ UDP明朝", "Yu Mincho", serif',
+    cp932: Object.freeze([66, 73, 90, 32, 85, 68, 80, 150, 190, 146, 169])
+  }),
+  Object.freeze({
+    value: 'MS PGothic',
+    labelKey: 'style.fonts.MS PGothic',
+    css: '"MS PGothic", "ＭＳ Ｐゴシック", "Hiragino Kaku Gothic ProN", sans-serif',
+    cp932: Object.freeze([130, 108, 130, 114, 32, 130, 111, 131, 83, 131, 86, 131, 98, 131, 78])
+  }),
+  Object.freeze({
+    value: 'MS PMincho',
+    labelKey: 'style.fonts.MS PMincho',
+    css: '"MS PMincho", "ＭＳ Ｐ明朝", "Hiragino Mincho ProN", serif',
+    cp932: Object.freeze([130, 108, 130, 114, 32, 130, 111, 150, 190, 146, 169])
   }),
   Object.freeze({
     value: 'MS UI Gothic',
@@ -39,6 +69,7 @@ export const DEFAULT_STYLE = Object.freeze({
   width: 1920,
   height: 1080,
   fontKey: 'Yu Gothic',
+  customFont: null,
   bgOpacity: 0.72,
   bandWidthPct: 44,
   fontSize: 40,
@@ -49,8 +80,41 @@ export const DEFAULT_STYLE = Object.freeze({
   lastDuration: 4.0
 });
 
-export function getFontOption(fontKey) {
-  return FONT_OPTIONS.find((f) => f.value === fontKey) || FONT_OPTIONS[0];
+const PRINTABLE_ASCII_RE = /^[\x20-\x7e]+$/;
+
+export function getFontOption(fontKey, customFont = null) {
+  const preset = FONT_OPTIONS.find((f) => f.value === fontKey) || FONT_OPTIONS[0];
+  if (customFont && typeof customFont.family === 'string' && customFont.family.trim().length > 0) {
+    const safeFamily = customFont.family.replace(/["\\]/g, '').trim();
+    if (safeFamily) {
+      return {
+        value: safeFamily,
+        labelKey: preset.labelKey,
+        css: `"${safeFamily}", ${preset.css}`,
+        cp932: preset.cp932,
+        isCustom: true,
+        customSource: customFont.source || 'file',
+        displayName: customFont.displayName || safeFamily
+      };
+    }
+  }
+  return preset;
+}
+
+export function resolveExoFontBytes(fontKey, customFont = null) {
+  const preset = FONT_OPTIONS.find((f) => f.value === fontKey) || FONT_OPTIONS[0];
+  if (!customFont || !customFont.family) {
+    return { bytes: preset.cp932, usedFallback: false, resolvedName: preset.value };
+  }
+  const rawName = typeof customFont.displayName === 'string' ? customFont.displayName.trim() : '';
+  if (customFont.source === 'local' && rawName.length > 0 && PRINTABLE_ASCII_RE.test(rawName)) {
+    const asciiBytes = [];
+    for (let i = 0; i < rawName.length; i++) {
+      asciiBytes.push(rawName.charCodeAt(i) & 0x7f);
+    }
+    return { bytes: asciiBytes, usedFallback: false, resolvedName: rawName };
+  }
+  return { bytes: preset.cp932, usedFallback: true, resolvedName: preset.value };
 }
 
 export const PHRASE_CACHE_LIMIT = 2000;
@@ -173,7 +237,7 @@ export function buildLayoutBlocks(targetCtx, renderConfig, placement) {
   const cues = renderConfig.cues;
   if (!cues || cues.length === 0) return [];
 
-  const fontCfg = getFontOption(renderConfig.fontKey);
+  const fontCfg = getFontOption(renderConfig.fontKey, renderConfig.customFont);
   const baseSize = renderConfig.fontSize;
   const activeScale = 1.12;
   const lineHeight = baseSize * 1.38;
@@ -337,6 +401,15 @@ export function createRenderSnapshot(state) {
   const cuesCopy = Array.isArray(state.cues)
     ? state.cues.map((c) => Object.freeze({ id: c.id, start: c.start, end: c.end, text: c.text }))
     : [];
+  const cf = state.customFont;
+  const customFontCopy = cf && typeof cf.family === 'string' && cf.family
+    ? Object.freeze({
+      source: cf.source || 'file',
+      family: cf.family,
+      displayName: cf.displayName || cf.family,
+      buffer: cf.buffer instanceof ArrayBuffer ? cf.buffer.slice(0) : null
+    })
+    : null;
   return Object.freeze({
     position: state.position,
     textAlign: state.textAlign,
@@ -344,6 +417,7 @@ export function createRenderSnapshot(state) {
     width: state.width,
     height: state.height,
     fontKey: state.fontKey,
+    customFont: customFontCopy,
     bgOpacity: state.bgOpacity,
     bandWidthPct: state.bandWidthPct,
     fontSize: state.fontSize,

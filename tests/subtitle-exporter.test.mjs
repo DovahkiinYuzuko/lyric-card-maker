@@ -93,3 +93,26 @@ test('buildExoBytes uses shared computeTextPlacement coordinates and wrapped tex
   const decodedText = decodeAviUtlHexToString(textMatch[1]);
   assert.ok(decodedText.includes('\r\n'), `Expected wrapped CRLF text in EXO, got: ${JSON.stringify(decodedText)}`);
 });
+
+test('buildExoBytes writes ASCII local font name directly and falls back to preset for file font', () => {
+  const baseSnap = {
+    ...DEFAULT_STYLE,
+    fontKey: 'Yu Mincho',
+    totalDuration: 5.0,
+    cues: [{ id: 1, start: 0, end: 2, text: 'test' }]
+  };
+
+  const asciiLocalBytes = buildExoBytes({
+    ...baseSnap,
+    customFont: { source: 'local', family: 'lcm-custom-font-1', displayName: 'Noto Sans JP' }
+  });
+  const asciiLocalView = Buffer.from(asciiLocalBytes).toString('latin1');
+  assert.match(asciiLocalView, /font=Noto Sans JP\r\n/);
+
+  const fileBytes = buildExoBytes({
+    ...baseSnap,
+    customFont: { source: 'file', family: 'lcm-custom-font-2', displayName: 'CustomFileFont' }
+  });
+  const fileView = Buffer.from(fileBytes).toString('latin1');
+  assert.doesNotMatch(fileView, /font=CustomFileFont\r\n/);
+});

@@ -187,3 +187,63 @@ test('closeHelpModal is a no-op when already closed and repeated openHelpModal p
   ui.closeHelpModal();
   assert.equal(doc.activeElement, btnOther);
 });
+
+test('openLocalFontModal traps focus, sets pageShell inert, and restores focus on close', () => {
+  const doc = createFakeDocument();
+  const pageShell = createFakeElement(doc, 'pageShell', { tagName: 'DIV' });
+  const btnOpenLocalFonts = createFakeElement(doc, 'btnOpenLocalFonts');
+  const btnCloseLocalFont = createFakeElement(doc, 'btnCloseLocalFont');
+  const inputLocalFontSearch = createFakeElement(doc, 'inputLocalFontSearch', { tagName: 'INPUT' });
+  const localFontCount = createFakeElement(doc, 'localFontCount', { tagName: 'SPAN' });
+  const localFontList = createFakeElement(doc, 'localFontList', { tagName: 'DIV' });
+  const localFontModalBackdrop = createFakeElement(doc, 'localFontModalBackdrop', { tagName: 'DIV', hidden: true });
+  const menuRes = createFakeElement(doc, 'menuRes', { tagName: 'UL', hidden: true });
+  const triggerRes = createFakeElement(doc, 'triggerRes');
+  const menuFont = createFakeElement(doc, 'menuFont', { tagName: 'UL', hidden: true });
+  const triggerFont = createFakeElement(doc, 'triggerFont');
+  const mobileSheetBackdrop = createFakeElement(doc, 'mobileSheetBackdrop', { tagName: 'DIV', hidden: true });
+
+  localFontModalBackdrop._children = [btnCloseLocalFont, inputLocalFontSearch];
+
+  const ui = createUiController({
+    el: {
+      pageShell,
+      btnOpenLocalFonts,
+      btnCloseLocalFont,
+      inputLocalFontSearch,
+      localFontCount,
+      localFontList,
+      localFontModalBackdrop,
+      menuRes,
+      triggerRes,
+      menuFont,
+      triggerFont,
+      mobileSheetBackdrop
+    },
+    getT: () => (k) => k,
+    doc
+  });
+
+  btnOpenLocalFonts.focus();
+  ui.openLocalFontModal([{ family: 'Noto Sans JP', fullName: 'Noto Sans JP' }]);
+  assert.equal(ui.isLocalFontModalOpen(), true);
+  assert.equal(localFontModalBackdrop.hidden, false);
+  assert.equal(pageShell.inert, true);
+  assert.equal(doc.activeElement, inputLocalFontSearch);
+
+  // Tab on last focusable wraps to first
+  const wrapForward = doc.dispatchKeydown('Tab');
+  assert.equal(wrapForward.defaultPrevented, true);
+  assert.equal(doc.activeElement, btnCloseLocalFont);
+
+  // Shift+Tab on first wraps back to last
+  const wrapBack = doc.dispatchKeydown('Tab', { shiftKey: true });
+  assert.equal(wrapBack.defaultPrevented, true);
+  assert.equal(doc.activeElement, inputLocalFontSearch);
+
+  ui.closeLocalFontModal();
+  assert.equal(ui.isLocalFontModalOpen(), false);
+  assert.equal(localFontModalBackdrop.hidden, true);
+  assert.equal(pageShell.inert, false);
+  assert.equal(doc.activeElement, btnOpenLocalFonts);
+});

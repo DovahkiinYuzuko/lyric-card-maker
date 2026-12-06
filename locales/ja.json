@@ -74,9 +74,18 @@
     },
     "fonts": {
       "Yu Gothic": "游ゴシック",
+      "Yu Mincho": "游明朝",
       "Meiryo": "メイリオ",
+      "BIZ UDPGothic": "BIZ UDPゴシック",
+      "BIZ UDPMincho": "BIZ UDP明朝",
+      "MS PGothic": "MS Pゴシック",
+      "MS PMincho": "MS P明朝",
       "MS UI Gothic": "MS UI Gothic"
-    }
+    },
+    "fontFilePickHtml": "フォント<wbr>ファイル",
+    "localFontPickHtml": "PCの<wbr>書体から<wbr>選ぶ",
+    "customFontClearHtml": "書体を<wbr>戻す",
+    "customFontLabel": "カスタム: {name}"
   },
   "detail": {
     "headingHtml": "細かな<wbr>調整",
@@ -132,6 +141,14 @@
     "formatVideoHtml": "<strong>背景透過で保存 / 黒背景で保存</strong>：縦に流れる歌詞カードごと動画にします。画面サイズを「640 × 1080（歌詞帯のみ）」にすると軽く書き出せます。",
     "formatAssetsHtml": "<strong>YMM4用 (.srt) / AviUtl用 (.exo) / 黒帯のみ (.png)</strong>：編集ソフト上で書体やタイミングをあとから微調整したいときに使えます。"
   },
+  "localFontModal": {
+    "titleHtml": "PCの<wbr>書体から<wbr>選ぶ",
+    "closeHtml": "閉じる",
+    "searchPlaceholder": "フォント名で絞り込み...",
+    "searchAria": "PCにインストールされている書体を検索",
+    "count": "{shown} / {total} 件",
+    "empty": "一致する書体が見つかりませんでした"
+  },
   "sheet": {
     "defaultTitle": "選択",
     "closeHtml": "閉じる"
@@ -157,7 +174,14 @@
     "lrcLoadFailed": "歌詞ファイルの読み込みに失敗しました",
     "exportFailed": "動画の書き出しに失敗しました",
     "bgPngFailed": "黒帯画像の生成に失敗しました",
-    "bootFailed": "アプリの初期化に失敗しました"
+    "bootFailed": "アプリの初期化に失敗しました",
+    "customFontLoaded": "書体を読み込みました：{name}",
+    "customFontLoadFailed": "書体の読み込みに失敗しました",
+    "customFontCleared": "標準の書体に戻しました",
+    "localFontsUnavailable": "お使いのブラウザでは PC の書体一覧取得に対応していません",
+    "localFontsPermissionDenied": "PC の書体へのアクセスが許可されませんでした",
+    "localFontsEmpty": "利用できる PC の書体が見つかりませんでした",
+    "exoSavedWithFallback": "AviUtl用ファイルを保存しました（書体は {font} で出力）"
   },
   "sample": {
     "lrc": "[ti:Midnight Signal]\n[00:00.00](間奏)\n[00:02.20]夜明け前の窓辺に\n[00:05.00]淡い光がこぼれ落ちて\n[00:08.10]言葉にならない想いが静かに揺れている\n[00:11.60]通り過ぎた季節の欠片を手のひらで確かめた\n[00:15.20]遠い街の灯りが滲んで見えた夜\n[00:18.80]このまま朝まで聴いていたい"

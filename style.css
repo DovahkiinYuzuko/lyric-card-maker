@@ -1032,6 +1032,71 @@ h3[id] {
   color: var(--ink-muted);
 }
 
+/* Custom Font Actions & Local Font Modal */
+.font-extra-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.local-font-search-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.local-font-search-row .well-input {
+  flex: 1;
+}
+
+.local-font-count {
+  font-size: 12px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.local-font-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: min(360px, 50vh);
+  overflow-y: auto;
+  border: 1.5px solid var(--border-subtle);
+  border-radius: var(--radius-surface);
+  padding: 6px;
+  background-color: var(--bg-canvas);
+}
+
+.local-font-option {
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background-color: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 14px;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.local-font-option:hover,
+.local-font-option:focus-visible {
+  border-color: var(--border-strong);
+  background-color: var(--bg-canvas);
+}
+
+.local-font-empty {
+  padding: 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
 :focus-visible {
   outline: 2px solid var(--border-strong);
   outline-offset: 2px;
