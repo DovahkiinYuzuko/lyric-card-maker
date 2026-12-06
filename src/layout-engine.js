@@ -122,10 +122,99 @@ export const LAYOUT_CACHE_LIMIT = 64;
 
 let budouxParser = null;
 const phraseCache = new Map();
+const lineModelCache = new Map();
 const layoutBlocksCache = new Map();
-const jaSegmenter = (typeof Intl !== 'undefined' && Intl.Segmenter)
-  ? new Intl.Segmenter('ja', { granularity: 'word' })
+const segmenterCache = new Map();
+const graphemeSegmenter = (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function')
+  ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
   : null;
+
+const KANA_RE = /[\u3040-\u309f\u30a0-\u30ff\uff65-\uff9f]/;
+const BREAKABLE_SPACE_SPLIT_RE = /([ \t\u3000]+)/;
+const BREAKABLE_SPACE_ONLY_RE = /^[ \t\u3000]+$/;
+const TIER0_SPACE_RE = /\u3000|[ \t]{2,}/;
+const NBSP_RE = /[\u00a0\u202f\u2060]/;
+const SCRIPT_CHUNK_RE = /(\p{Script=Thai}+|\p{Script=Lao}+|\p{Script=Khmer}+|\p{Script=Myanmar}+|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー々〆〇、。，．・：；？！「」『』【】（）〔〕〈〉《》｛｝［］…‥―─～〜]+|[^\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー々〆〇、。，．・：；？！「」『』【】（）〔〕〈〉《》｛｝［］…‥―─～〜]+)/gu;
+const THAI_RE = /^\p{Script=Thai}+$/u;
+const LAO_RE = /^\p{Script=Lao}+$/u;
+const KHMER_RE = /^\p{Script=Khmer}+$/u;
+const MYANMAR_RE = /^\p{Script=Myanmar}+$/u;
+const CJK_CHUNK_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+const HIRAGANA_PARTICLE_RE = /^[ぁ-んー]+$/;
+
+const LINE_START_FORBIDDEN = new Set([
+  '、', '。', '，', '．', '・', '：', '；', '？', '！', '!', '?', ',', '.', ':', ';',
+  '）', ')', '」', '』', '】', '〕', '〉', '》', '｝', '］', ']', '}', '’', '”',
+  'ー', '〜', '～', '…', '‥', '々', '〆', '〇',
+  'ぁ', 'ぃ', 'ぅ', 'ぇ', 'ぉ', 'っ', 'ゃ', 'ゅ', 'ょ', 'ゎ',
+  'ァ', 'ィ', 'ゥ', 'ェ', 'ォ', 'ッ', 'ャ', 'ュ', 'ョ', 'ヮ', 'ヵ', 'ヶ'
+]);
+
+const LINE_END_FORBIDDEN = new Set([
+  '（', '(', '「', '『', '【', '〔', '〈', '《', '｛', '［', '[', '{', '‘', '“'
+]);
+
+const OPEN_TO_CLOSE_BRACKET = new Map([
+  ['(', ')'],
+  ['（', '）'],
+  ['「', '」'],
+  ['『', '』'],
+  ['【', '】'],
+  ['〔', '〕'],
+  ['〈', '〉'],
+  ['《', '》'],
+  ['[', ']'],
+  ['［', '］'],
+  ['{', '}'],
+  ['｛', '｝'],
+  ['“', '”'],
+  ['‘', '’']
+]);
+const CLOSE_BRACKETS = new Set(OPEN_TO_CLOSE_BRACKET.values());
+
+const SENTENCE_END_OR_CLOSE_RE = /^[。！？!?）」』】)〕〉》｝］\]\}”’]$/;
+const COMMA_PUNCT_RE = /^[、,，]$/;
+const INSEPARABLE_REPEAT_SET = new Set(['…', '‥', '―', '─']);
+const BANG_QUESTION_RE = /^[！？!?]$/;
+const DIGIT_RE = /^[0-9０-９]$/;
+const NUMERIC_UNIT_RE = /^[0-9０-９.,%％円個回秒分時年月日]$/;
+
+const TIER_0_PENALTY = 0.0;
+const TIER_1_PENALTY = 0.35;
+const COMMA_PENALTY = 1.2;
+const TIER_2_PENALTY = 1.6;
+const PAREN_NEST_PENALTY = 2.5;
+const ORPHAN_PENALTY = 1.2;
+const FORBIDDEN_PENALTY = 50.0;
+const TIER_4_PENALTY = 200.0;
+
+function getWordSegmenter(locale) {
+  if (segmenterCache.has(locale)) {
+    return segmenterCache.get(locale);
+  }
+  let seg = null;
+  if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+    try {
+      seg = new Intl.Segmenter(locale, { granularity: 'word' });
+    } catch (_err) {
+      seg = null;
+    }
+  }
+  segmenterCache.set(locale, seg);
+  return seg;
+}
+
+function splitGraphemes(text) {
+  if (!text) return [];
+  if (graphemeSegmenter) {
+    const out = [];
+    for (const seg of graphemeSegmenter.segment(text)) {
+      out.push(seg.segment);
+    }
+    return out;
+  }
+  return [...text];
+}
 
 function setBoundedCacheEntry(cache, key, value, limit) {
   if (cache.has(key)) {
@@ -141,6 +230,7 @@ function setBoundedCacheEntry(cache, key, value, limit) {
 
 export function clearLayoutCaches() {
   phraseCache.clear();
+  lineModelCache.clear();
   layoutBlocksCache.clear();
 }
 
@@ -171,64 +261,531 @@ export async function initBudouX({ onLoaded, logger = defaultLogger } = {}) {
   }
 }
 
-export function segmentPhrases(text) {
-  if (phraseCache.has(text)) {
-    const cached = phraseCache.get(text);
-    phraseCache.delete(text);
-    phraseCache.set(text, cached);
-    return cached;
+function splitLatinOrKeepAllRun(run) {
+  // Preserve NBSP-joined words intact; otherwise split edge brackets/punctuation and after hyphen/slash
+  if (NBSP_RE.test(run)) {
+    return [run];
   }
-  let chunks;
-  if (budouxParser) {
-    chunks = budouxParser.parse(text);
-  } else if (jaSegmenter) {
-    const raw = [...jaSegmenter.segment(text)].map((s) => s.segment);
-    chunks = [];
-    for (const seg of raw) {
-      if (chunks.length > 0 && /^[ぁ-んー、。！？!?）)」』]+$/.test(seg) && seg.length <= 2) {
-        chunks[chunks.length - 1] += seg;
+  const graphemes = splitGraphemes(run);
+  if (graphemes.length <= 1) return graphemes;
+
+  const tokens = [];
+  let buf = '';
+  for (let i = 0; i < graphemes.length; i++) {
+    const g = graphemes[i];
+    if (LINE_END_FORBIDDEN.has(g) || g === '"') {
+      if (buf) {
+        tokens.push(buf);
+        buf = '';
+      }
+      tokens.push(g);
+    } else if (CLOSE_BRACKETS.has(g) || g === '!' || g === '?' || g === ',' || g === '.' || g === ';' || g === ':') {
+      // Keep decimal/comma inside numbers (e.g., 3.14, 1,000) attached
+      const prevG = i > 0 ? graphemes[i - 1] : '';
+      const nextG = i + 1 < graphemes.length ? graphemes[i + 1] : '';
+      if ((g === '.' || g === ',') && DIGIT_RE.test(prevG) && DIGIT_RE.test(nextG)) {
+        buf += g;
       } else {
-        chunks.push(seg);
+        if (buf) {
+          tokens.push(buf);
+          buf = '';
+        }
+        tokens.push(g);
+      }
+    } else if (g === '-' || g === '/') {
+      buf += g;
+      tokens.push(buf);
+      buf = '';
+    } else {
+      buf += g;
+    }
+  }
+  if (buf) tokens.push(buf);
+  return tokens;
+}
+
+function splitCjkRun(run, hasKana) {
+  // Split out punctuation/brackets cleanly so kinsoku and bracket nesting operate at grapheme boundaries
+  const subParts = [];
+  const graphemes = splitGraphemes(run);
+  let textBuf = '';
+
+  const flushTextBuf = () => {
+    if (!textBuf) return;
+    if (hasKana) {
+      if (budouxParser) {
+        const parsed = budouxParser.parse(textBuf);
+        for (const p of parsed) {
+          if (p) subParts.push(p);
+        }
+      } else {
+        const jaSeg = getWordSegmenter('ja');
+        if (jaSeg) {
+          const raw = [...jaSeg.segment(textBuf)].map((s) => s.segment);
+          const merged = [];
+          for (const seg of raw) {
+            if (merged.length > 0 && HIRAGANA_PARTICLE_RE.test(seg) && seg.length <= 2) {
+              merged[merged.length - 1] += seg;
+            } else {
+              merged.push(seg);
+            }
+          }
+          for (const m of merged) {
+            if (m) subParts.push(m);
+          }
+        } else {
+          for (const g of splitGraphemes(textBuf)) subParts.push(g);
+        }
+      }
+    } else {
+      const zhSeg = getWordSegmenter('zh');
+      if (zhSeg) {
+        for (const s of zhSeg.segment(textBuf)) {
+          if (s.segment) subParts.push(s.segment);
+        }
+      } else {
+        for (const g of splitGraphemes(textBuf)) subParts.push(g);
       }
     }
-  } else {
-    chunks = [...text];
+    textBuf = '';
+  };
+
+  for (const g of graphemes) {
+    if (
+      LINE_START_FORBIDDEN.has(g) ||
+      LINE_END_FORBIDDEN.has(g) ||
+      INSEPARABLE_REPEAT_SET.has(g)
+    ) {
+      flushTextBuf();
+      subParts.push(g);
+    } else {
+      textBuf += g;
+    }
   }
-  setBoundedCacheEntry(phraseCache, text, chunks, PHRASE_CACHE_LIMIT);
+  flushTextBuf();
+  return subParts;
+}
+
+function splitLocaleRun(run, locale) {
+  const seg = getWordSegmenter(locale);
+  if (!seg) return splitGraphemes(run);
+  const out = [];
+  for (const s of seg.segment(run)) {
+    if (s.segment) out.push(s.segment);
+  }
+  return out;
+}
+
+function tokenizeParagraph(rawLine) {
+  if (!rawLine) return [];
+  const hasKana = KANA_RE.test(rawLine);
+  const parts = rawLine.split(BREAKABLE_SPACE_SPLIT_RE);
+  const rawTokens = [];
+
+  for (const part of parts) {
+    if (!part) continue;
+    if (BREAKABLE_SPACE_ONLY_RE.test(part)) {
+      rawTokens.push(part);
+      continue;
+    }
+    if (NBSP_RE.test(part)) {
+      rawTokens.push(part);
+      continue;
+    }
+    const scriptChunks = part.match(SCRIPT_CHUNK_RE) || [part];
+    for (const chunk of scriptChunks) {
+      if (!chunk) continue;
+      if (THAI_RE.test(chunk)) {
+        rawTokens.push(...splitLocaleRun(chunk, 'th'));
+      } else if (LAO_RE.test(chunk)) {
+        rawTokens.push(...splitLocaleRun(chunk, 'lo'));
+      } else if (KHMER_RE.test(chunk)) {
+        rawTokens.push(...splitLocaleRun(chunk, 'km'));
+      } else if (MYANMAR_RE.test(chunk)) {
+        rawTokens.push(...splitLocaleRun(chunk, 'my'));
+      } else if (CJK_CHUNK_RE.test(chunk)) {
+        rawTokens.push(...splitCjkRun(chunk, hasKana));
+      } else {
+        rawTokens.push(...splitLatinOrKeepAllRun(chunk));
+      }
+    }
+  }
+
+  return rawTokens;
+}
+
+function isInseparablePair(leftGrapheme, rightGrapheme) {
+  if (!leftGrapheme || !rightGrapheme) return false;
+  if (NBSP_RE.test(leftGrapheme) || NBSP_RE.test(rightGrapheme)) return true;
+  if (leftGrapheme === rightGrapheme && INSEPARABLE_REPEAT_SET.has(leftGrapheme)) return true;
+  if (BANG_QUESTION_RE.test(leftGrapheme) && BANG_QUESTION_RE.test(rightGrapheme)) return true;
+  if (DIGIT_RE.test(leftGrapheme) && NUMERIC_UNIT_RE.test(rightGrapheme)) return true;
+  return false;
+}
+
+function createTokenNode(text, isEmergencySplit = false) {
+  const isBreakableSpace = BREAKABLE_SPACE_ONLY_RE.test(text);
+  const graphemes = splitGraphemes(text);
+  return {
+    text,
+    isBreakableSpace,
+    isTier0Space: isBreakableSpace && TIER0_SPACE_RE.test(text),
+    graphemeCount: graphemes.length,
+    firstGrapheme: graphemes[0] || '',
+    lastGrapheme: graphemes[graphemes.length - 1] || '',
+    isEmergencySplit
+  };
+}
+
+function computeBoundaries(tokenNodes) {
+  const n = tokenNodes.length;
+  const boundaries = new Array(n + 1).fill(null);
+  const parenDepthAfter = new Array(n).fill(0);
+  const bracketStack = [];
+  let inAsciiQuote = false;
+
+  for (let i = 0; i < n; i++) {
+    const node = tokenNodes[i];
+    if (!node.isBreakableSpace) {
+      const gs = node.graphemeCount === 1 ? [node.firstGrapheme] : splitGraphemes(node.text);
+      for (const g of gs) {
+        if (g === '"') {
+          inAsciiQuote = !inAsciiQuote;
+        } else if (OPEN_TO_CLOSE_BRACKET.has(g)) {
+          bracketStack.push(OPEN_TO_CLOSE_BRACKET.get(g));
+        } else if (CLOSE_BRACKETS.has(g)) {
+          const idx = bracketStack.lastIndexOf(g);
+          if (idx >= 0) {
+            bracketStack.splice(idx, 1);
+          }
+        }
+      }
+    }
+    parenDepthAfter[i] = bracketStack.length + (inAsciiQuote ? 1 : 0);
+  }
+
+  // First non-space token index (never break before content starts, preserving leading indent)
+  let firstContentIdx = 0;
+  while (firstContentIdx < n && tokenNodes[firstContentIdx].isBreakableSpace) {
+    firstContentIdx++;
+  }
+
+  for (let b = 1; b < n; b++) {
+    if (b <= firstContentIdx) continue;
+    const prev = tokenNodes[b - 1];
+    const next = tokenNodes[b];
+
+    // Skip boundary immediately before a breakable space run (canonical break is right after the space run)
+    if (next.isBreakableSpace) continue;
+
+    const depth = parenDepthAfter[b - 1];
+
+    if (prev.isBreakableSpace) {
+      // Find nearest non-space token before this space run
+      let leftIdx = b - 2;
+      while (leftIdx >= 0 && tokenNodes[leftIdx].isBreakableSpace) leftIdx--;
+      const leftNonSpace = leftIdx >= 0 ? tokenNodes[leftIdx] : null;
+      const leftG = leftNonSpace ? leftNonSpace.lastGrapheme : '';
+      const rightG = next.firstGrapheme;
+
+      const forbidden = LINE_START_FORBIDDEN.has(rightG) || LINE_END_FORBIDDEN.has(leftG);
+      let penalty = prev.isTier0Space ? TIER_0_PENALTY : TIER_2_PENALTY;
+      if (depth > 0) penalty += PAREN_NEST_PENALTY;
+
+      boundaries[b] = { index: b, penalty, forbidden, isEmergency: false };
+      continue;
+    }
+
+    const leftG = prev.lastGrapheme;
+    const rightG = next.firstGrapheme;
+    const isEmergency = prev.isEmergencySplit && next.isEmergencySplit;
+    const inseparable = isInseparablePair(leftG, rightG);
+    const forbidden = inseparable || LINE_START_FORBIDDEN.has(rightG) || LINE_END_FORBIDDEN.has(leftG);
+
+    let penalty;
+    if (isEmergency) {
+      penalty = TIER_4_PENALTY;
+    } else if (SENTENCE_END_OR_CLOSE_RE.test(leftG)) {
+      penalty = TIER_1_PENALTY;
+    } else if (COMMA_PUNCT_RE.test(leftG)) {
+      penalty = COMMA_PENALTY;
+    } else {
+      penalty = TIER_2_PENALTY;
+    }
+    if (depth > 0 && !isEmergency) {
+      penalty += PAREN_NEST_PENALTY;
+    }
+
+    boundaries[b] = { index: b, penalty, forbidden, isEmergency };
+  }
+
+  return boundaries;
+}
+
+function getOrBuildLineModel(rawLine) {
+  const key = `${budouxParser ? 1 : 0}\u0000${rawLine}`;
+  if (lineModelCache.has(key)) {
+    const cached = lineModelCache.get(key);
+    lineModelCache.delete(key);
+    lineModelCache.set(key, cached);
+    return cached;
+  }
+  const rawTokens = tokenizeParagraph(rawLine);
+  const tokenNodes = rawTokens.map((t) => createTokenNode(t, false));
+  const boundaries = computeBoundaries(tokenNodes);
+  const model = { tokenNodes, boundaries };
+  setBoundedCacheEntry(lineModelCache, key, model, PHRASE_CACHE_LIMIT);
+  return model;
+}
+
+export function segmentPhrases(text) {
+  const str = String(text ?? '');
+  if (phraseCache.has(str)) {
+    const cached = phraseCache.get(str);
+    phraseCache.delete(str);
+    phraseCache.set(str, cached);
+    return cached;
+  }
+  const chunks = tokenizeParagraph(str);
+  setBoundedCacheEntry(phraseCache, str, chunks, PHRASE_CACHE_LIMIT);
   return chunks;
 }
 
-export function wrapTextLines(targetCtx, text, maxWidth) {
-  const explicitLines = text.split('\n');
-  const out = [];
-  for (const rawLine of explicitLines) {
-    if (targetCtx.measureText(rawLine).width <= maxWidth) {
-      out.push(rawLine);
-      continue;
+function sliceLineTokens(tokenNodes, startIdx, endIdx, isFirstLine) {
+  let s = startIdx;
+  let e = endIdx;
+  if (!isFirstLine) {
+    while (s < e && tokenNodes[s].isBreakableSpace) s++;
+  }
+  while (e > s && tokenNodes[e - 1].isBreakableSpace) e--;
+  let text = '';
+  let graphemes = 0;
+  for (let i = s; i < e; i++) {
+    text += tokenNodes[i].text;
+    graphemes += tokenNodes[i].graphemeCount;
+  }
+  return { text, graphemes };
+}
+
+function wrapParagraph(targetCtx, rawLine, maxWidth) {
+  const trimmedEnd = rawLine.replace(/[ \t\u3000]+$/, '');
+  if (!trimmedEnd) {
+    return [''];
+  }
+
+  const measureMemo = new Map();
+  const measure = (str) => {
+    if (measureMemo.has(str)) return measureMemo.get(str);
+    const w = targetCtx.measureText(str).width;
+    measureMemo.set(str, w);
+    return w;
+  };
+
+  const totalWidth = measure(trimmedEnd);
+  if (totalWidth <= maxWidth) {
+    return [trimmedEnd];
+  }
+
+  const baseModel = getOrBuildLineModel(rawLine);
+  let tokenNodes = baseModel.tokenNodes;
+  let boundaries = baseModel.boundaries;
+
+  // Expand only overlong non-space tokens into grapheme clusters (Tier 4 emergency split)
+  let needsExpand = false;
+  for (let i = 0; i < tokenNodes.length; i++) {
+    const node = tokenNodes[i];
+    if (!node.isBreakableSpace && node.graphemeCount > 1 && measure(node.text) > maxWidth) {
+      needsExpand = true;
+      break;
     }
-    const phrases = segmentPhrases(rawLine);
-    let cur = '';
-    for (const phrase of phrases) {
-      const test = cur + phrase;
-      if (cur && targetCtx.measureText(test).width > maxWidth) {
-        out.push(cur);
-        cur = '';
-      }
-      if (targetCtx.measureText(phrase).width > maxWidth) {
-        for (const ch of phrase) {
-          const subTest = cur + ch;
-          if (cur && targetCtx.measureText(subTest).width > maxWidth) {
-            out.push(cur);
-            cur = ch;
-          } else {
-            cur = subTest;
-          }
+  }
+
+  if (needsExpand) {
+    const expanded = [];
+    for (let i = 0; i < tokenNodes.length; i++) {
+      const node = tokenNodes[i];
+      if (!node.isBreakableSpace && node.graphemeCount > 1 && measure(node.text) > maxWidth) {
+        const gs = splitGraphemes(node.text);
+        for (const g of gs) {
+          expanded.push(createTokenNode(g, true));
         }
       } else {
-        cur += phrase;
+        expanded.push(node);
       }
     }
-    if (cur) out.push(cur);
+    tokenNodes = expanded;
+    boundaries = computeBoundaries(tokenNodes);
+  }
+
+  const n = tokenNodes.length;
+  // Prefix sum of individual token widths for fast upper-bound pruning (non-additive kerning safe margin)
+  const prefixW = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) {
+    prefixW[i + 1] = prefixW[i] + measure(tokenNodes[i].text);
+  }
+
+  const candIdx = [0];
+  for (let b = 1; b < n; b++) {
+    if (boundaries[b]) candIdx.push(b);
+  }
+  candIdx.push(n);
+  const m = candIdx.length;
+
+  // Step 1: Determine minimum line count K (preferring 0 kinsoku violations if feasible)
+  const computeMinLines = (allowForbidden) => {
+    const dpLines = new Int32Array(m).fill(1e9);
+    dpLines[0] = 0;
+    for (let i = 0; i < m - 1; i++) {
+      const curLines = dpLines[i];
+      if (curLines >= 1e9) continue;
+      const startTok = candIdx[i];
+      for (let j = i + 1; j < m; j++) {
+        const endTok = candIdx[j];
+        if (j < m - 1 && !allowForbidden && boundaries[endTok].forbidden) {
+          continue;
+        }
+        const approxW = prefixW[endTok] - prefixW[startTok];
+        if (j > i + 1 && approxW > maxWidth * 1.35) {
+          break;
+        }
+        const slice = sliceLineTokens(tokenNodes, startTok, endTok, i === 0);
+        if (!slice.text) continue;
+        const w = measure(slice.text);
+        const fits = w <= maxWidth + 1e-6 || (j === i + 1 && slice.graphemes <= 1);
+        if (!fits) {
+          if (w > maxWidth * 1.15) break;
+          continue;
+        }
+        if (curLines + 1 < dpLines[j]) {
+          dpLines[j] = curLines + 1;
+        }
+      }
+    }
+    return dpLines[m - 1];
+  };
+
+  let minK = computeMinLines(false);
+  let allowForbidden = false;
+  if (minK >= 1e9) {
+    minK = computeMinLines(true);
+    allowForbidden = true;
+  }
+
+  // Fallback guard for extreme narrow maxWidth where even single-candidate transitions fail
+  if (minK >= 1e9) {
+    const fallbackLines = [];
+    let cur = '';
+    for (const g of splitGraphemes(trimmedEnd)) {
+      const test = cur + g;
+      if (cur && measure(test) > maxWidth) {
+        fallbackLines.push(cur);
+        cur = g;
+      } else {
+        cur = test;
+      }
+    }
+    if (cur) fallbackLines.push(cur);
+    return fallbackLines.length > 0 ? fallbackLines : [trimmedEnd];
+  }
+
+  // Step 2: Dimensionless 2D Balanced DP for exactly minK lines
+  const idealWidth = totalWidth / minK;
+  const invMaxWidth = maxWidth > 0 ? (1 / maxWidth) : 1;
+
+  // dpCost[r][j] and dpPrev[r][j]
+  const dpCost = Array.from({ length: minK + 1 }, () => new Float64Array(m).fill(Infinity));
+  const dpPrev = Array.from({ length: minK + 1 }, () => new Int32Array(m).fill(-1));
+  dpCost[0][0] = 0;
+
+  for (let r = 1; r <= minK; r++) {
+    const prevRow = dpCost[r - 1];
+    const curRow = dpCost[r];
+    const prevPtr = dpPrev[r];
+    const isLastLine = r === minK;
+
+    for (let i = 0; i < m - 1; i++) {
+      const baseCost = prevRow[i];
+      if (!Number.isFinite(baseCost)) continue;
+      const startTok = candIdx[i];
+
+      const jStart = isLastLine ? (m - 1) : (i + 1);
+      const jEnd = isLastLine ? m : (m - 1);
+
+      for (let j = jStart; j < jEnd; j++) {
+        const endTok = candIdx[j];
+        const boundary = j < m - 1 ? boundaries[endTok] : null;
+        if (boundary && !allowForbidden && boundary.forbidden) {
+          continue;
+        }
+        const approxW = prefixW[endTok] - prefixW[startTok];
+        if (j > i + 1 && approxW > maxWidth * 1.35) {
+          break;
+        }
+        const slice = sliceLineTokens(tokenNodes, startTok, endTok, i === 0);
+        if (!slice.text) continue;
+        const w = measure(slice.text);
+        const fits = w <= maxWidth + 1e-6 || (j === i + 1 && slice.graphemes <= 1);
+        if (!fits) {
+          if (w > maxWidth * 1.15) break;
+          continue;
+        }
+
+        const normDiff = (w - idealWidth) * invMaxWidth;
+        let stepCost = normDiff * normDiff;
+
+        if (boundary) {
+          stepCost += boundary.penalty;
+          if (boundary.forbidden) {
+            stepCost += FORBIDDEN_PENALTY;
+          }
+        }
+
+        if (isLastLine && minK >= 2 && totalWidth >= maxWidth * 0.6) {
+          if (slice.graphemes <= 2 || w < maxWidth * 0.22) {
+            stepCost += ORPHAN_PENALTY;
+          }
+        }
+
+        const totalCost = baseCost + stepCost;
+        if (totalCost < curRow[j]) {
+          curRow[j] = totalCost;
+          prevPtr[j] = i;
+        }
+      }
+    }
+  }
+
+  // Reconstruct optimal breaks
+  const breaks = [];
+  let cursor = m - 1;
+  for (let r = minK; r >= 1; r--) {
+    const prev = dpPrev[r][cursor];
+    if (prev < 0) {
+      return [trimmedEnd];
+    }
+    breaks.push([candIdx[prev], candIdx[cursor], prev === 0]);
+    cursor = prev;
+  }
+  breaks.reverse();
+
+  const out = [];
+  for (const [startTok, endTok, isFirst] of breaks) {
+    const slice = sliceLineTokens(tokenNodes, startTok, endTok, isFirst);
+    if (slice.text) {
+      out.push(slice.text);
+    }
+  }
+  return out.length > 0 ? out : [trimmedEnd];
+}
+
+export function wrapTextLines(targetCtx, text, maxWidth) {
+  const explicitLines = String(text ?? '').split(/\r?\n/);
+  const out = [];
+  for (const rawLine of explicitLines) {
+    const wrapped = wrapParagraph(targetCtx, rawLine, maxWidth);
+    for (const line of wrapped) {
+      out.push(line);
+    }
   }
   return out;
 }

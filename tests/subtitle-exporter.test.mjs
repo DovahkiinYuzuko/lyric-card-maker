@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { DEFAULT_STYLE, computeTextPlacement } from '../src/layout-engine.js';
+import { DEFAULT_STYLE, buildLayoutBlocks, clearLayoutCaches, computeTextPlacement } from '../src/layout-engine.js';
 import { buildSrt, encodeAviUtlTextHex, buildExoBytes } from '../src/subtitle-exporter.js';
 
 function decodeAviUtlHexToString(hex) {
@@ -146,4 +146,40 @@ test('buildExoBytes avoids overlapping layer=1 frame ranges and keeps end <= len
       assert.ok(ranges[i].start > ranges[i - 1].end, `Cue ${i} overlaps previous cue`);
     }
   }
+});
+
+test('buildLayoutBlocks, buildSrt, and buildExoBytes produce identical smart line wraps (Parity)', () => {
+  clearLayoutCaches();
+  const snapshot = {
+    ...DEFAULT_STYLE,
+    width: 1920,
+    height: 1080,
+    bandWidthPct: 40, // bandW=768, maxTextW=768-89.6=678.4
+    marginX: 56,
+    totalDuration: 10.0,
+    cues: [
+      { id: 1, start: 1.0, end: 5.0, text: 'グスングスン凹んでさ\u3000弱音ヒトカラ？いいんじゃない？' }
+    ]
+  };
+  const measureCtx = {
+    font: '',
+    measureText: (s) => ({ width: [...String(s)].length * 40 })
+  };
+
+  const placement = computeTextPlacement(snapshot);
+  const blocks = buildLayoutBlocks(measureCtx, snapshot, placement);
+  const canvasLines = [...blocks[0].lines];
+
+  const srt = buildSrt(snapshot.cues, { snapshot, measureCtx });
+  const srtLines = srt.trim().split('\r\n').slice(2);
+
+  const exoBytes = buildExoBytes(snapshot, { measureCtx });
+  const exoAscii = Buffer.from(exoBytes).toString('latin1');
+  const textMatch = exoAscii.match(/text=([0-9a-f]{4096})\r\n/);
+  assert.ok(textMatch);
+  const exoLines = decodeAviUtlHexToString(textMatch[1]).split('\r\n');
+
+  assert.deepEqual(canvasLines, ['グスングスン凹んでさ', '弱音ヒトカラ？いいんじゃない？']);
+  assert.deepEqual(srtLines, canvasLines);
+  assert.deepEqual(exoLines, canvasLines);
 });
