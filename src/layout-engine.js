@@ -174,6 +174,8 @@ const CLOSE_BRACKETS = new Set(OPEN_TO_CLOSE_BRACKET.values());
 
 const SENTENCE_END_OR_CLOSE_RE = /^[。！？!?）」』】)〕〉》｝］\]\}”’]$/;
 const COMMA_PUNCT_RE = /^[、,，]$/;
+const CJK_SPLIT_PUNCT_RE = /^[、。，．・：；？！!?,.:;]$/;
+const WORD_CHAR_RE = /[\p{L}\p{N}]/u;
 const INSEPARABLE_REPEAT_SET = new Set(['…', '‥', '―', '─']);
 const BANG_QUESTION_RE = /^[！？!?]$/;
 const DIGIT_RE = /^[0-9０-９]$/;
@@ -261,11 +263,15 @@ export async function initBudouX({ onLoaded, logger = defaultLogger } = {}) {
   }
 }
 
+function isWordApostrophe(graphemes, index) {
+  if (graphemes[index] !== '’') return false;
+  const prevG = index > 0 ? graphemes[index - 1] : '';
+  const nextG = index + 1 < graphemes.length ? graphemes[index + 1] : '';
+  return WORD_CHAR_RE.test(prevG) && WORD_CHAR_RE.test(nextG);
+}
+
 function splitLatinOrKeepAllRun(run) {
-  // Preserve NBSP-joined words intact; otherwise split edge brackets/punctuation and after hyphen/slash
-  if (NBSP_RE.test(run)) {
-    return [run];
-  }
+  // Split NBSP/edge brackets/punctuation and after hyphen/slash while preserving word-internal apostrophes and numeric separators
   const graphemes = splitGraphemes(run);
   if (graphemes.length <= 1) return graphemes;
 
@@ -273,12 +279,14 @@ function splitLatinOrKeepAllRun(run) {
   let buf = '';
   for (let i = 0; i < graphemes.length; i++) {
     const g = graphemes[i];
-    if (LINE_END_FORBIDDEN.has(g) || g === '"') {
+    if (NBSP_RE.test(g) || LINE_END_FORBIDDEN.has(g) || g === '"') {
       if (buf) {
         tokens.push(buf);
         buf = '';
       }
       tokens.push(g);
+    } else if (isWordApostrophe(graphemes, i)) {
+      buf += g;
     } else if (CLOSE_BRACKETS.has(g) || g === '!' || g === '?' || g === ',' || g === '.' || g === ';' || g === ':') {
       // Keep decimal/comma inside numbers (e.g., 3.14, 1,000) attached
       const prevG = i > 0 ? graphemes[i - 1] : '';
@@ -352,8 +360,9 @@ function splitCjkRun(run, hasKana) {
 
   for (const g of graphemes) {
     if (
-      LINE_START_FORBIDDEN.has(g) ||
+      CJK_SPLIT_PUNCT_RE.test(g) ||
       LINE_END_FORBIDDEN.has(g) ||
+      CLOSE_BRACKETS.has(g) ||
       INSEPARABLE_REPEAT_SET.has(g)
     ) {
       flushTextBuf();
@@ -385,10 +394,6 @@ function tokenizeParagraph(rawLine) {
   for (const part of parts) {
     if (!part) continue;
     if (BREAKABLE_SPACE_ONLY_RE.test(part)) {
-      rawTokens.push(part);
-      continue;
-    }
-    if (NBSP_RE.test(part)) {
       rawTokens.push(part);
       continue;
     }
@@ -448,7 +453,11 @@ function computeBoundaries(tokenNodes) {
     const node = tokenNodes[i];
     if (!node.isBreakableSpace) {
       const gs = node.graphemeCount === 1 ? [node.firstGrapheme] : splitGraphemes(node.text);
-      for (const g of gs) {
+      for (let k = 0; k < gs.length; k++) {
+        const g = gs[k];
+        if (isWordApostrophe(gs, k)) {
+          continue;
+        }
         if (g === '"') {
           inAsciiQuote = !inAsciiQuote;
         } else if (OPEN_TO_CLOSE_BRACKET.has(g)) {
@@ -560,11 +569,19 @@ function sliceLineTokens(tokenNodes, startIdx, endIdx, isFirstLine) {
   while (e > s && tokenNodes[e - 1].isBreakableSpace) e--;
   let text = '';
   let graphemes = 0;
+  let contentGraphemes = 0;
+  let seenContent = !isFirstLine;
   for (let i = s; i < e; i++) {
     text += tokenNodes[i].text;
     graphemes += tokenNodes[i].graphemeCount;
+    if (!seenContent && !tokenNodes[i].isBreakableSpace) {
+      seenContent = true;
+    }
+    if (seenContent) {
+      contentGraphemes += tokenNodes[i].graphemeCount;
+    }
   }
-  return { text, graphemes };
+  return { text, graphemes, contentGraphemes };
 }
 
 function wrapParagraph(targetCtx, rawLine, maxWidth) {
@@ -590,11 +607,27 @@ function wrapParagraph(targetCtx, rawLine, maxWidth) {
   let tokenNodes = baseModel.tokenNodes;
   let boundaries = baseModel.boundaries;
 
-  // Expand only overlong non-space tokens into grapheme clusters (Tier 4 emergency split)
+  // Expand overlong non-space tokens (including leading indent + first content token) into grapheme clusters (Tier 4)
+  let firstContentIdx = 0;
+  while (firstContentIdx < tokenNodes.length && tokenNodes[firstContentIdx].isBreakableSpace) {
+    firstContentIdx++;
+  }
+  let leadingIndentText = '';
+  for (let i = 0; i < firstContentIdx; i++) {
+    leadingIndentText += tokenNodes[i].text;
+  }
+  const isOverlongToken = (node, idx) => {
+    if (node.isBreakableSpace || node.graphemeCount <= 1) return false;
+    if (measure(node.text) > maxWidth) return true;
+    if (idx === firstContentIdx && leadingIndentText) {
+      return measure(leadingIndentText + node.text) > maxWidth;
+    }
+    return false;
+  };
+
   let needsExpand = false;
   for (let i = 0; i < tokenNodes.length; i++) {
-    const node = tokenNodes[i];
-    if (!node.isBreakableSpace && node.graphemeCount > 1 && measure(node.text) > maxWidth) {
+    if (isOverlongToken(tokenNodes[i], i)) {
       needsExpand = true;
       break;
     }
@@ -604,7 +637,7 @@ function wrapParagraph(targetCtx, rawLine, maxWidth) {
     const expanded = [];
     for (let i = 0; i < tokenNodes.length; i++) {
       const node = tokenNodes[i];
-      if (!node.isBreakableSpace && node.graphemeCount > 1 && measure(node.text) > maxWidth) {
+      if (isOverlongToken(node, i)) {
         const gs = splitGraphemes(node.text);
         for (const g of gs) {
           expanded.push(createTokenNode(g, true));
@@ -623,6 +656,15 @@ function wrapParagraph(targetCtx, rawLine, maxWidth) {
   for (let i = 0; i < n; i++) {
     prefixW[i + 1] = prefixW[i] + measure(tokenNodes[i].text);
   }
+  const approxTrimmedWidth = (startTok, endTok, isFirstLine) => {
+    let s = startTok;
+    let e = endTok;
+    if (!isFirstLine) {
+      while (s < e && tokenNodes[s].isBreakableSpace) s++;
+    }
+    while (e > s && tokenNodes[e - 1].isBreakableSpace) e--;
+    return prefixW[e] - prefixW[s];
+  };
 
   const candIdx = [0];
   for (let b = 1; b < n; b++) {
@@ -644,14 +686,14 @@ function wrapParagraph(targetCtx, rawLine, maxWidth) {
         if (j < m - 1 && !allowForbidden && boundaries[endTok].forbidden) {
           continue;
         }
-        const approxW = prefixW[endTok] - prefixW[startTok];
+        const approxW = approxTrimmedWidth(startTok, endTok, i === 0);
         if (j > i + 1 && approxW > maxWidth * 1.35) {
           break;
         }
         const slice = sliceLineTokens(tokenNodes, startTok, endTok, i === 0);
         if (!slice.text) continue;
         const w = measure(slice.text);
-        const fits = w <= maxWidth + 1e-6 || (j === i + 1 && slice.graphemes <= 1);
+        const fits = w <= maxWidth + 1e-6 || (j === i + 1 && slice.contentGraphemes <= 1);
         if (!fits) {
           if (w > maxWidth * 1.15) break;
           continue;
@@ -717,14 +759,14 @@ function wrapParagraph(targetCtx, rawLine, maxWidth) {
         if (boundary && !allowForbidden && boundary.forbidden) {
           continue;
         }
-        const approxW = prefixW[endTok] - prefixW[startTok];
+        const approxW = approxTrimmedWidth(startTok, endTok, i === 0);
         if (j > i + 1 && approxW > maxWidth * 1.35) {
           break;
         }
         const slice = sliceLineTokens(tokenNodes, startTok, endTok, i === 0);
         if (!slice.text) continue;
         const w = measure(slice.text);
-        const fits = w <= maxWidth + 1e-6 || (j === i + 1 && slice.graphemes <= 1);
+        const fits = w <= maxWidth + 1e-6 || (j === i + 1 && slice.contentGraphemes <= 1);
         if (!fits) {
           if (w > maxWidth * 1.15) break;
           continue;
