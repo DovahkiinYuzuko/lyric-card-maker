@@ -63,10 +63,12 @@ export function parseLrc(rawText, lastDurSec = 4) {
     const matches = [...trimmed.matchAll(timeTagRe)];
     if (matches.length === 0) continue;
 
-    const textOnly = trimmed
+    const rawLyric = trimmed
       .replace(timeTagRe, '')
       .replace(inlineTagRe, '')
-      .trim();
+      .replace(/^[ \t]+/, '')
+      .trimEnd();
+    const textOnly = rawLyric.trim() ? rawLyric : '';
 
     for (const m of matches) {
       const min = parseInt(m[1], 10);
